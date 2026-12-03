@@ -157,7 +157,8 @@ class ProjectInstaller:
         self.kit_dir = kit_dir or Path(__file__).resolve().parent.parent
 
     def install_project(
-        self, project_dir: Path, use_symlinks: bool = True, dry_run: bool = False, targets: Optional[Any] = None,
+        self, project_dir: Path, use_symlinks: bool = True, dry_run: bool = False,
+        targets: Optional[Any] = None, skill_profile: str = "auto", with_native_agents: bool = False,
     ) -> Dict[str, Any]:
         actions: List[str] = []
         project_dir, resolved_targets = Path(project_dir).resolve(), normalize_targets(targets)
@@ -166,9 +167,15 @@ class ProjectInstaller:
             agents_dir.mkdir(parents=True, exist_ok=True)
         actions.extend([f"Diretório do projeto verificado: {project_dir}", f"Diretório .agents criado: {agents_dir}"])
 
-        for folder in ["policies", "rules", "workflows", "templates", "skills", "agents"]:
+        folders = ["policies", "rules", "workflows", "templates", "skills"] + (["agents"] if with_native_agents else [])
+        for folder in folders:
             src, dst = self.kit_dir / ".agents" / folder, agents_dir / folder
             if not src.exists():
+                continue
+            if folder == "skills" and any(src.glob("*/SKILL.md")):
+                from scripts.skill_profiles import install_project_skills
+                prof = install_project_skills(project_dir, src, dst, skill_profile, use_symlinks, dry_run)
+                actions.append(f"Subpasta .agents/skills sincronizada (perfil: {prof})")
                 continue
             if not dry_run:
                 if dst.is_symlink() or dst.is_file():
@@ -194,11 +201,9 @@ class ProjectInstaller:
         if ignore_template.exists():
             content = ignore_template.read_text(encoding="utf-8")
             if not dry_run:
-                for ign_name in [".geminiignore", ".antigravityignore"]:
-                    ign_path = project_dir / ign_name
-                    if not ign_path.exists():
-                        ign_path.write_text(content, encoding="utf-8")
-            actions.append("Arquivos .geminiignore e .antigravityignore implantados")
+                from scripts.apply_ignore_rules import apply_ignore_to_directory
+                apply_ignore_to_directory(project_dir, content)
+            actions.append("Arquivos .geminiignore e .antigravityignore mesclados (idempotente)")
 
         memory_dir = agents_dir / "memory"
         project_memory = memory_dir / "PROJECT_MEMORY.md"
@@ -249,7 +254,7 @@ class GlobalInstaller:
         self.kit_dir = kit_dir or Path(__file__).resolve().parent.parent
         self.home_dir = home_dir or Path.home()
 
-    def install_global(self, dry_run: bool = False, targets: Optional[Any] = None) -> Dict[str, Any]:
+    def install_global(self, dry_run: bool = False, targets: Optional[Any] = None, with_native_agents: bool = False) -> Dict[str, Any]:
         actions: List[str] = []
         resolved_targets = normalize_targets(targets or "all")
         if dry_run:
@@ -257,7 +262,8 @@ class GlobalInstaller:
 
         install_script = self.kit_dir / "scripts" / "install-global.sh"
         if install_script.exists() and platform.system() != "Windows" and shutil.which("bash"):
-            res = subprocess.run(["bash", str(install_script)], capture_output=True, text=True)
+            sh_cmd = ["bash", str(install_script)] + (["--with-native-agents"] if with_native_agents else [])
+            res = subprocess.run(sh_cmd, capture_output=True, text=True)
             if res.returncode != 0:
                 return {"ok": False, "error": res.stderr, "actions": actions}
             actions.append("Script install-global.sh executado com sucesso")
@@ -289,7 +295,7 @@ class GlobalInstaller:
         project_installer = ProjectInstaller(kit_dir=self.kit_dir)
         known_roots = [
             self.home_dir / d
-            for d in ("Downloads", "Projects", "Projetos", "workspace", "dev", "code", "src", "source/repos", "source", "Documents", "Documentos")
+            for d in ("Documentos/dev", "Documents/dev", "Downloads", "Projects", "Projetos", "workspace", "dev", "code", "src", "source/repos", "source", "Documents", "Documentos")
         ]
         for root in known_roots:
             if root.is_dir():
@@ -432,6 +438,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--no-deps", action="store_true", help="Skip OS dependency checks")
     parser.add_argument("--dry-run", action="store_true", help="Simulate without writing to disk")
     parser.add_argument("--configure-mcp", action="store_true", help="Configure MCP servers and auto-approval")
+    parser.add_argument("--skills-profile", default="auto", choices=["auto", "core", "backend", "frontend", "all"], help="Skills profile for project init")
+    parser.add_argument("--with-native-agents", action="store_true", help="Export .agents/agents/ (opt-in)")
 
     args = parser.parse_args(argv)
     kit_dir = Path(__file__).resolve().parent.parent
@@ -469,18 +477,18 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.both_path:
         print(f"\n{m['installing_global']}")
-        if _report(GlobalInstaller(kit_dir=kit_dir).install_global(dry_run=args.dry_run, targets=targets), m["global_ok"], m["global_fail"]) != 0:
+        if _report(GlobalInstaller(kit_dir=kit_dir).install_global(dry_run=args.dry_run, targets=targets, with_native_agents=args.with_native_agents), m["global_ok"], m["global_fail"]) != 0:
             return 1
         print(f"\n{m['installing_project']} {args.both_path}")
-        return _report(ProjectInstaller(kit_dir=kit_dir).install_project(Path(args.both_path), use_symlinks=True, dry_run=args.dry_run, targets=targets), f"{m['project_ok']}: {args.both_path}", m["project_fail"])
+        return _report(ProjectInstaller(kit_dir=kit_dir).install_project(Path(args.both_path), use_symlinks=True, dry_run=args.dry_run, targets=targets, skill_profile=args.skills_profile, with_native_agents=args.with_native_agents), f"{m['project_ok']}: {args.both_path}", m["project_fail"])
 
     if args.install_global or (args.yes and not args.project_path):
         print(f"\n{m['installing_global']}")
-        return _report(GlobalInstaller(kit_dir=kit_dir).install_global(dry_run=args.dry_run, targets=targets), f"{m['global_ok']}\n🎯 Hosts configurados: {', '.join(targets)}", m["global_fail"])
+        return _report(GlobalInstaller(kit_dir=kit_dir).install_global(dry_run=args.dry_run, targets=targets, with_native_agents=args.with_native_agents), f"{m['global_ok']}\n🎯 Hosts configurados: {', '.join(targets)}", m["global_fail"])
 
     if args.project_path:
         print(f"\n{m['installing_project']} {args.project_path}")
-        return _report(ProjectInstaller(kit_dir=kit_dir).install_project(Path(args.project_path), use_symlinks=True, dry_run=args.dry_run, targets=targets), f"{m['project_ok']}: {args.project_path}", m["project_fail"])
+        return _report(ProjectInstaller(kit_dir=kit_dir).install_project(Path(args.project_path), use_symlinks=True, dry_run=args.dry_run, targets=targets, skill_profile=args.skills_profile, with_native_agents=args.with_native_agents), f"{m['project_ok']}: {args.project_path}", m["project_fail"])
 
     return interactive_wizard(kit_dir=kit_dir, dry_run=args.dry_run, lang=lang)
 

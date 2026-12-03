@@ -84,11 +84,23 @@ components:
     added: "2026-11-01"
     review_by: "2027-02-01"
 
+  - id: "budget_doctor"
+    kind: "script"
+    prevents: "Silent context bloat in global/local rules, active skills, MCP overlap, and missing ignore rules"
+    added: "2026-12-03"
+    review_by: "2027-06-01"
+
   - id: "kit_installer"
     kind: "script"
     prevents: "Broken installation symlinks, conflicting paths, and environment mismatch"
     added: "2026-11-01"
     review_by: "2027-02-01"
+
+  - id: "mcp_profiles"
+    kind: "script"
+    prevents: "Permanent global MCP tool schema bloat (~95 tools/turn) and config loss when toggling MCPs"
+    added: "2026-12-03"
+    review_by: "2027-06-01"
 
   - id: "memory_archiver"
     kind: "script"
@@ -387,9 +399,3 @@ components:
     prevents: "Unmodeled attack surfaces and unexpected security boundary violations"
     added: "2026-11-01"
     review_by: "2027-02-01"
-
-  - id: "vito-prototype-fidelity"
-    kind: "skill"
-    prevents: "Mobile UI divergence from reference HTML prototype without Android visual diff"
-    added: "2026-11-26"
-    review_by: "2027-02-26"

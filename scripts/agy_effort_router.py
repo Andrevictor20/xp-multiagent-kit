@@ -78,18 +78,18 @@ def classify_task_effort(prompt: str = "", git_context: Optional[Dict[str, Any]]
     return EffortDecision(effort=raw_effort, risk_level=risk, reason=reason, estimated_token_savings=savings, throttled=throttled, override=False)
 
 def get_canonical_model_for_task(risk_level: str, is_planning: bool = False) -> Tuple[str, str]:
-    return ("Gemini Pro", EFFORT_HIGH) if is_planning and risk_level in (LEVEL_L3_CRITICAL, LEVEL_L2_FEATURE) else (("Gemini 3.8 Flash", EFFORT_HIGH) if risk_level in (LEVEL_L3_CRITICAL, LEVEL_L2_FEATURE) else (("Gemini 3.8 Flash", EFFORT_MEDIUM) if risk_level == LEVEL_L1_SMALL else ("Gemini 3.8 Flash", EFFORT_LOW)))
+    return ("Gemini 4 Carbon", EFFORT_HIGH) if risk_level == LEVEL_L3_CRITICAL else (("Gemini 4 Neon", EFFORT_HIGH if is_planning else EFFORT_MEDIUM) if risk_level == LEVEL_L2_FEATURE else (("Gemini 4 Neon" if is_planning else "Gemini 4 Hydrogen", EFFORT_MEDIUM) if risk_level == LEVEL_L1_SMALL else ("Gemini 4 Hydrogen", EFFORT_LOW)))
 def map_model_to_effort(current_model: str, target_effort: str) -> str:
     ec, el = target_effort.capitalize(), target_effort.lower()
-    if "pro" in current_model.lower() and "gemini" in current_model.lower(): return f"Gemini 3.8 Flash ({ec})"
+    if "pro" in current_model.lower() and "gemini" in current_model.lower(): return f"Gemini 4 Neon ({ec})"
     if re.search(r"\((High|Medium|Low)\)$", current_model, re.I): return re.sub(r"\((High|Medium|Low)\)$", f"({ec})", current_model, flags=re.I)
     if re.search(r"-(high|medium|low)$", current_model, re.I): return re.sub(r"-(high|medium|low)$", f"-{el}", current_model, flags=re.I)
-    return f"{current_model} ({ec})" if "flash" in current_model.lower() or "gemini" in current_model.lower() else current_model
+    return f"{current_model} ({ec})" if any(k in current_model.lower() for k in ("flash", "gemini", "hydrogen", "neon", "carbon")) else current_model
 def update_settings_effort(settings_path: Path, target_effort: str, target_model: Optional[str] = None) -> Tuple[bool, str, str]:
     if not settings_path.is_file(): return False, "", ""
     try:
         data = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.read_text(encoding="utf-8").strip() else {}
-        old_m = data.get("model", ""); base_m = target_model or old_m or "Gemini 3.8 Flash"; new_m = map_model_to_effort(base_m, target_effort)
+        old_m = data.get("model", ""); base_m = target_model or old_m or "Gemini 4 Neon"; new_m = map_model_to_effort(base_m, target_effort)
         data["model"], data["reasoningEffort"] = new_m, target_effort.lower()
         settings_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return True, old_m, new_m
@@ -113,8 +113,9 @@ def resolve_model_with_failover(preferred_provider: str = "google", effort: str 
     prov = "claude" if base_m and any(k in base_m.lower() for k in ("claude", "sonnet", "opus", "haiku", "gpt")) else preferred_provider
     if "google" in prov.lower():
         if h["google_exhausted"] and not h["third_party_exhausted"]: return "claude-sonnet-4-6", f"🔄 Failover Automático para Claude Sonnet 4.6 (3P: {h['third_party_5h_pct']}% livre)."
-        return (map_model_to_effort(base_m, ef) if base_m else f"gemini-3.8-flash-{ef}"), None
-    if h["third_party_exhausted"] and not h["google_exhausted"]: return f"gemini-3.8-flash-{ef}", f"🔄 Failover Automático para Gemini 3.8 Flash ({ef.capitalize()})."
+        default_g4 = f"gemini-4-hydrogen-{ef}" if ef == "low" else f"gemini-4-neon-{ef}"
+        return (map_model_to_effort(base_m, ef) if base_m else default_g4), None
+    if h["third_party_exhausted"] and not h["google_exhausted"]: return f"gemini-4-neon-{ef}", f"🔄 Failover Automático para Gemini 4 Neon ({ef.capitalize()})."
     return (map_model_to_effort(base_m, ef) if base_m else "claude-sonnet-4-6"), None
 
 def parse_cli_session_args(argv: List[str]) -> Tuple[str, Optional[str], Optional[str], List[str]]:

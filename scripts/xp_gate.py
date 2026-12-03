@@ -241,7 +241,12 @@ def run_gate(dry_run: bool = False, changed_files: Optional[List[str]] = None, r
     receipt = build_receipt(contract, files, effective_tier, tests_run=tests_run, verify_status=verify_status, ac_tracked=ac_tracked, ac_declared=ac_declared)
     return 0, verdict_line, receipt if receipt_mode else ""
 
-def sync_memory(summary_line: str, root_dir: Optional[Path] = None) -> bool:
+def sync_memory(
+    summary_line: str,
+    root_dir: Optional[Path] = None,
+    max_bytes: int = 2000,
+    max_entries: int = 5,
+) -> bool:
     root = root_dir or Path.cwd()
     mem_file = root / ".agents" / "memory" / "PROJECT_MEMORY.md"
     if not mem_file.is_file():
@@ -256,9 +261,9 @@ def sync_memory(summary_line: str, root_dir: Optional[Path] = None) -> bool:
         return False
     mem_file.write_text(text[: match.end()] + f"\n- {summary_line}" + text[match.end():], encoding="utf-8")
     from scripts.memory_archiver import archive_memory
-    archive_memory(mem_file, history_path=mem_file.parent / "archive" / "HISTORY.md", max_bytes=3000)
-    if mem_file.stat().st_size > 3000:
-        print(f"❌ Memória excede o orçamento após rotação", file=sys.stderr)
+    archive_memory(mem_file, history_path=mem_file.parent / "archive" / "HISTORY.md", max_entries=max_entries, max_bytes=max_bytes)
+    if mem_file.stat().st_size > max_bytes:
+        print(f"❌ Memória excede o orçamento ({mem_file.stat().st_size} B > {max_bytes} B) após rotação", file=sys.stderr)
         return False
     return True
 

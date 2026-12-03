@@ -16,6 +16,10 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 DB_FILENAME = ".memory_index.db"
 USER_DB_FILENAME = ".user_index.db"
 
@@ -25,12 +29,8 @@ def get_db_path(workspace: Path) -> Path:
 
 
 def resolve_user_memory_dir(user_dir: Optional[Path] = None) -> Path:
-    if user_dir is not None:
-        return Path(user_dir).expanduser().resolve()
-    env_dir = os.environ.get("XP_USER_MEMORY_DIR")
-    if env_dir:
-        return Path(env_dir).expanduser().resolve()
-    return (Path.home() / ".xp-kit" / "memory").resolve()
+    from scripts.memory_store import get_user_memory_dir
+    return get_user_memory_dir(user_dir)
 
 
 def get_file_meta(file_path: Path) -> Tuple[float, int, str]:
@@ -83,10 +83,15 @@ def _section_kind(h2: str) -> str:
 
 
 def extract_entries_from_file(file_path: Path, rel_path: str) -> List[Dict[str, Any]]:
-    """Extrai lições, regras never, Dead-Ends, decisões, políticas, ACs e histórico."""
+    """Extrai lições, regras never, Dead-Ends, decisões, políticas, ACs, histórico e notas do Second Brain."""
     entries: List[Dict[str, Any]] = []
     if not file_path.is_file():
         return entries
+
+    norm_rel = rel_path.replace("\\", "/")
+    if norm_rel.startswith(("profile/", "patterns/", "gotchas/", "decisions/", "projects/")):
+        from scripts.memory_store import extract_vault_note_entries
+        return extract_vault_note_entries(file_path, norm_rel)
 
     text = file_path.read_text(encoding="utf-8", errors="ignore")
     lines = text.splitlines()
@@ -329,10 +334,11 @@ def build_or_update_index(workspace: Path) -> Dict[str, int]:
 
 
 def build_or_update_user_index(user_dir: Optional[Path] = None) -> Dict[str, int]:
+    from scripts.memory_store import discover_vault_markdown_files
     u_dir = resolve_user_memory_dir(user_dir)
     if not u_dir.is_dir():
         return {"indexed_items": 0, "reindexed_files": 0}
-    files = sorted(u_dir.glob("*.md"))
+    files = discover_vault_markdown_files(u_dir)
     return _index_files_into_db(u_dir, files, u_dir / USER_DB_FILENAME)
 
 

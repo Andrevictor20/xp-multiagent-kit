@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 MANDATORY_AGENTS_SECTIONS = [
     "CONTRATO",
@@ -458,10 +460,15 @@ def main() -> int:
     parser.add_argument("command", nargs="?", default="lint", help="Subcomando (lint|components)")
     parser.add_argument("--dir", "-d", default=None, help="Diretório raiz a ser auditado")
     parser.add_argument("--sync", action="store_true", help="Sincroniza components.yaml com disco")
+    parser.add_argument("--budget", action="store_true", help="Audita orçamento completo de contexto e boot")
     parser.add_argument("--json", action="store_true", help="Saída em JSON")
     args, unknown = parser.parse_known_args()
 
     base_dir = Path(args.dir).resolve() if args.dir else ROOT_DIR
+
+    if args.budget or "--budget" in unknown:
+        from scripts.budget_doctor import main as budget_main
+        return budget_main(["--dir", str(base_dir)] + (["--json"] if args.json else []))
 
     if args.sync or (args.command == "components" and ("--sync" in unknown or "--sync" in sys.argv)):
         return sync_components(base_dir)

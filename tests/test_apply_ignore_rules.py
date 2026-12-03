@@ -7,6 +7,7 @@ from pathlib import Path
 from scripts.apply_ignore_rules import (
     get_template_content,
     apply_ignore_to_directory,
+    merge_ignore_content,
 )
 
 
@@ -46,6 +47,36 @@ class TestApplyIgnoreRules(unittest.TestCase):
         non_existent = self.project_path / "does_not_exist"
         created = apply_ignore_to_directory(non_existent, template)
         self.assertEqual(created, [])
+
+    def test_template_contains_kit_runtime_sqlite_and_lockfiles(self):
+        content = get_template_content()
+        for required in (
+            ".agents/runtime/",
+            ".agents/memory/.memory_index.db",
+            ".agents/memory/.memory_index.db-*",
+            ".agents/memory/archive/",
+            "benchmark/results/",
+            "*.sqlite",
+            "*.sqlite3",
+            "*.db",
+            "*.lock",
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+        ):
+            self.assertIn(required, content, f"Padrão ausente no template: {required}")
+
+    def test_merge_ignore_content_is_idempotent_and_preserves_custom_lines(self):
+        existing = "# Custom\nmy_custom_dir/\nnode_modules/\n"
+        template = "# Template\nnode_modules/\n.agents/runtime/\n*.sqlite\n"
+        merged = merge_ignore_content(existing, template)
+        self.assertIn("my_custom_dir/", merged)
+        self.assertIn(".agents/runtime/", merged)
+        self.assertIn("*.sqlite", merged)
+        self.assertEqual(merged.count("node_modules/"), 1)
+        # Segunda execução não altera nada
+        merged2 = merge_ignore_content(merged, template)
+        self.assertEqual(merged, merged2)
 
 
 if __name__ == "__main__":

@@ -396,7 +396,7 @@ class HostAdapters:
         actions.append("Claude configured (CLAUDE.md, .mcp.json, .claude/agents/*.md)")
         return actions
 
-    def install_global_hosts(self, targets: List[str], dry_run: bool = False) -> List[str]:
+    def install_global_hosts(self, targets: List[str], dry_run: bool = False, with_native_agents: bool = False) -> List[str]:
         """Synchronizes global configurations for OpenCode, Cursor, Qoder, and Codex in user home."""
         actions: List[str] = []
         if dry_run:
@@ -417,14 +417,20 @@ class HostAdapters:
                 "# XP Kit v4 — Global Dispatcher\n\n"
                 "1. Follow workspace `AGENTS.md` as single source of truth.\n"
                 "2. Prioritize 100% completeness (Heilmeier + Zero-Decision Plan + EGM).\n"
-                "3. When requested, dispatch subagents in Turn 1.\n"
+                "3. Use subagents only on explicit request or L2/L3 tasks (opt-in via --with-native-agents).\n"
                 "4. ALL user-facing responses MUST be in Português (PT-BR).\n"
+                '5. Em L2/L3 ou dúvidas cross-project, consulte primeiro `xp context "<termo>"` (Second Brain Projetos-dev); cite a nota e nunca chute.\n'
             )
             (agy_global / "AGENTS.md").write_text(dispatcher_content, encoding="utf-8")
-            for sub in ("skills", "agents", "policies", "templates", "graph", "packs"):
+            subs = ("skills", "policies", "templates", "graph", "packs") + (("agents",) if with_native_agents else ())
+            for sub in subs:
                 s_dir = self.kit_dir / ".agents" / sub
                 d_dir = agy_global / sub
-                if s_dir.is_dir() and not d_dir.exists():
+                if sub == "skills" and s_dir.is_dir() and any(s_dir.glob("*/SKILL.md")):
+                    if not d_dir.exists():
+                        from scripts.skill_profiles import apply_profile_symlinks
+                        apply_profile_symlinks("core", s_dir, d_dir)
+                elif s_dir.is_dir() and not d_dir.exists():
                     try:
                         d_dir.symlink_to(s_dir)
                     except OSError:

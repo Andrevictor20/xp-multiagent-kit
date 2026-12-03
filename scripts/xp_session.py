@@ -128,6 +128,12 @@ def write_handoff_file(contract: Dict[str, Any], out_path: Optional[Path] = None
     return dest
 
 
+def flush_session_memory(summary_line: str, root_dir: Optional[Path] = None, max_bytes: int = 2000) -> bool:
+    """Atualiza PROJECT_MEMORY.md somente no fechamento da sessão (protege Prefix Cache)."""
+    from scripts.xp_gate import sync_memory
+    return sync_memory(summary_line, root_dir=root_dir, max_bytes=max_bytes, max_entries=5)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="XP Session & Handoff Tool (AC-11)")
     sub = parser.add_subparsers(dest="subcommand")
@@ -147,6 +153,7 @@ def main() -> int:
     p_handoff.add_argument("--goal", default="", help="Objetivo da fase")
     p_handoff.add_argument("--next", default="", dest="next_step", help="Próximo passo")
     p_handoff.add_argument("--out", default="", help="Caminho do handoff.md (padrão: .agents/runtime/handoff.md)")
+    p_handoff.add_argument("--flush-memory", default="", help="Registra entrega final em PROJECT_MEMORY.md no fechamento")
     p_handoff.add_argument("--json", action="store_true", help="Imprime contrato JSON em vez de gravar handoff.md")
 
     args = parser.parse_args()
@@ -172,6 +179,8 @@ def main() -> int:
         else:
             dest = write_handoff_file(contract, Path(args.out) if args.out else None)
             print(f"Handoff gravado em: {dest}")
+        if args.flush_memory:
+            flush_session_memory(args.flush_memory)
         return 0
     else:
         parser.print_help()

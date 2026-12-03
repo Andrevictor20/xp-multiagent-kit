@@ -55,6 +55,27 @@ class TestXpCLI(unittest.TestCase):
         self.assertEqual(res_show.returncode, 0)
         self.assertIn("Token Economy", res_show.stdout)
 
+    def test_xp_cli_start_aggregates_contract_flow_and_jit_context(self):
+        cmd = [
+            sys.executable, "scripts/xp", "start",
+            "--risk", "L1",
+            "--goal", "Ajustar parser com segurança",
+            "--scope", "scripts/xp",
+            "--verify", "python3 -m unittest tests/test_xp_cli.py",
+            "--query", "Thin Harness",
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+        self.assertIn("[xp start]", res.stdout)
+        self.assertTrue((Path(self.test_dir) / "run.json").is_file())
+        self.assertIn("JIT", res.stdout)
+
+    def test_agents_md_defines_l0_express_route_and_lean_output(self):
+        txt = Path("AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Rota Expressa", txt)
+        self.assertIn("xp start", txt)
+        self.assertIn("300 linhas", txt)
+
 
 if __name__ == "__main__":
     unittest.main()

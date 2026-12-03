@@ -159,29 +159,30 @@ class TestAgyEffortRouter(unittest.TestCase):
         self.assertTrue(decision.override)
 
     def test_map_model_to_effort(self):
-        self.assertEqual(map_model_to_effort("Gemini 3.8 Flash (High)", EFFORT_LOW), "Gemini 3.8 Flash (Low)")
-        self.assertEqual(map_model_to_effort("Gemini 3.8 Flash (High)", EFFORT_MEDIUM), "Gemini 3.8 Flash (Medium)")
-        self.assertEqual(map_model_to_effort("Gemini 3.8 Flash (Low)", EFFORT_HIGH), "Gemini 3.8 Flash (High)")
-        self.assertEqual(map_model_to_effort("gemini-3.8-flash-high", EFFORT_LOW), "gemini-3.8-flash-low")
-        self.assertEqual(map_model_to_effort("gemini-3.7-flash-medium", EFFORT_HIGH), "gemini-3.7-flash-high")
-        # Pro model is automatically downgraded to Gemini 3.8 Flash for code implementation
-        self.assertEqual(map_model_to_effort("Gemini Pro (High)", EFFORT_HIGH), "Gemini 3.8 Flash (High)")
-        self.assertEqual(map_model_to_effort("Gemini 1.5 Pro", EFFORT_MEDIUM), "Gemini 3.8 Flash (Medium)")
+        self.assertEqual(map_model_to_effort("Gemini 4 Neon (High)", EFFORT_LOW), "Gemini 4 Neon (Low)")
+        self.assertEqual(map_model_to_effort("Gemini 4 Hydrogen (High)", EFFORT_MEDIUM), "Gemini 4 Hydrogen (Medium)")
+        self.assertEqual(map_model_to_effort("Gemini 4 Carbon (Low)", EFFORT_HIGH), "Gemini 4 Carbon (High)")
+        self.assertEqual(map_model_to_effort("gemini-4-neon-high", EFFORT_LOW), "gemini-4-neon-low")
+        self.assertEqual(map_model_to_effort("gemini-4-hydrogen-medium", EFFORT_HIGH), "gemini-4-hydrogen-high")
+        # Legacy Pro model is automatically migrated to Gemini 4 Neon
+        self.assertEqual(map_model_to_effort("Gemini Pro (High)", EFFORT_HIGH), "Gemini 4 Neon (High)")
+        self.assertEqual(map_model_to_effort("Gemini 1.5 Pro", EFFORT_MEDIUM), "Gemini 4 Neon (Medium)")
         # For non-Gemini models without effort suffix, keep
         self.assertEqual(map_model_to_effort("Claude Sonnet 4.6 (Thinking)", EFFORT_HIGH), "Claude Sonnet 4.6 (Thinking)")
 
     def test_canonical_model_for_code_and_planning(self):
         from scripts.agy_effort_router import get_canonical_model_for_task
-        # Code execution always returns Gemini 3.8 Flash with appropriate effort
-        self.assertEqual(get_canonical_model_for_task(LEVEL_L0_TRIVIAL, is_planning=False), ("Gemini 3.8 Flash", EFFORT_LOW))
-        self.assertEqual(get_canonical_model_for_task(LEVEL_L1_SMALL, is_planning=False), ("Gemini 3.8 Flash", EFFORT_MEDIUM))
-        self.assertEqual(get_canonical_model_for_task(LEVEL_L2_FEATURE, is_planning=False), ("Gemini 3.8 Flash", EFFORT_HIGH))
-        self.assertEqual(get_canonical_model_for_task(LEVEL_L3_CRITICAL, is_planning=False), ("Gemini 3.8 Flash", EFFORT_HIGH))
+        # Canonical Gemini 4 matrix: L0 Hydrogen(low), L1 Hydrogen(medium), L2 Neon(medium/high), L3 Carbon(high)
+        self.assertEqual(get_canonical_model_for_task(LEVEL_L0_TRIVIAL, is_planning=False), ("Gemini 4 Hydrogen", EFFORT_LOW))
+        self.assertEqual(get_canonical_model_for_task(LEVEL_L1_SMALL, is_planning=False), ("Gemini 4 Hydrogen", EFFORT_MEDIUM))
+        self.assertEqual(get_canonical_model_for_task(LEVEL_L2_FEATURE, is_planning=False), ("Gemini 4 Neon", EFFORT_MEDIUM))
+        self.assertEqual(get_canonical_model_for_task(LEVEL_L3_CRITICAL, is_planning=False), ("Gemini 4 Carbon", EFFORT_HIGH))
 
-        # Planning tasks for complex features/critical use Gemini Pro with HIGH effort
-        self.assertEqual(get_canonical_model_for_task(LEVEL_L0_TRIVIAL, is_planning=True), ("Gemini 3.8 Flash", EFFORT_LOW))
-        self.assertEqual(get_canonical_model_for_task(LEVEL_L3_CRITICAL, is_planning=True), ("Gemini Pro", EFFORT_HIGH))
-        self.assertEqual(get_canonical_model_for_task(LEVEL_L2_FEATURE, is_planning=True), ("Gemini Pro", EFFORT_HIGH))
+        # Planning elevates L1/L2 to Neon (medium/high) and keeps L3 on Carbon (high)
+        self.assertEqual(get_canonical_model_for_task(LEVEL_L0_TRIVIAL, is_planning=True), ("Gemini 4 Hydrogen", EFFORT_LOW))
+        self.assertEqual(get_canonical_model_for_task(LEVEL_L1_SMALL, is_planning=True), ("Gemini 4 Neon", EFFORT_MEDIUM))
+        self.assertEqual(get_canonical_model_for_task(LEVEL_L2_FEATURE, is_planning=True), ("Gemini 4 Neon", EFFORT_HIGH))
+        self.assertEqual(get_canonical_model_for_task(LEVEL_L3_CRITICAL, is_planning=True), ("Gemini 4 Carbon", EFFORT_HIGH))
 
 
     def test_update_settings_effort(self):
@@ -340,8 +341,11 @@ class TestAgyEffortRouter(unittest.TestCase):
         mock_quota.return_value = mock_q
 
         model, failover_reason = resolve_model_with_failover(preferred_provider="google", effort="high")
-        self.assertEqual(model, "gemini-3.8-flash-high")
+        self.assertEqual(model, "gemini-4-neon-high")
         self.assertIsNone(failover_reason)
+
+        model_low, _ = resolve_model_with_failover(preferred_provider="google", effort="low")
+        self.assertEqual(model_low, "gemini-4-hydrogen-low")
 
     @patch("scripts.agy_effort_router.fetch_live_antigravity_quota")
     def test_resolve_model_google_exhausted_failover_to_claude(self, mock_quota):
@@ -372,10 +376,10 @@ class TestAgyEffortRouter(unittest.TestCase):
         mock_quota.return_value = mock_q
 
         model, failover_reason = resolve_model_with_failover(preferred_provider="claude", effort="medium")
-        self.assertEqual(model, "gemini-3.8-flash-medium")
+        self.assertEqual(model, "gemini-4-neon-medium")
         self.assertIsNotNone(failover_reason)
         self.assertIn("Failover Automático", failover_reason)
-        self.assertIn("Gemini 3.8 Flash", failover_reason)
+        self.assertIn("Gemini 4 Neon", failover_reason)
 
     @patch("scripts.agy_effort_router.fetch_live_antigravity_quota")
     def test_resolve_model_explicit_force_model_bypasses_failover(self, mock_quota):

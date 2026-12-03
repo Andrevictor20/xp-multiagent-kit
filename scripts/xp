@@ -34,6 +34,7 @@ DIRECT_PY_MAP: Dict[str, str] = {
     "compact": "context_compactor.py",
     "repo-map": "repo_map.py",
     "skills-profile": "skill_profiles.py",
+    "mcp": "mcp_profiles.py",
 }
 
 
@@ -45,14 +46,55 @@ def _run_py(script_name: str, args: List[str]) -> int:
     return subprocess.run([sys.executable, str(script)] + args).returncode
 
 
+def _handle_start(rest: List[str]) -> int:
+    """Wrapper agregado L1+: inicializa contrato, prepara fluxo e traz contexto JIT em 1 chamada."""
+    import argparse
+    from scripts.context_retriever import format_jit_prompt, get_jit_context
+    from scripts.xp_contract import init_contract
+
+    p = argparse.ArgumentParser(prog="xp start", description="Inicializa contrato + fluxo + contexto JIT em 1 turno")
+    p.add_argument("--risk", default="L1", choices=["L0", "L1", "L2", "L3"])
+    p.add_argument("--goal", required=True)
+    p.add_argument("--scope", nargs="*", default=[])
+    p.add_argument("--verify", default="")
+    p.add_argument("--acs", nargs="*", default=[])
+    p.add_argument("--query", default="")
+    p.add_argument("--flow", default="")
+    p.add_argument("--refactor", action="store_true")
+    args = p.parse_args(rest)
+
+    init_contract(
+        risk=args.risk, goal=args.goal, scope_files=args.scope,
+        verify_cmd=args.verify, acs=args.acs, refactor=args.refactor,
+    )
+    flow_label = "skip"
+    if args.flow:
+        from scripts.xp_flow import reset_flow_state
+        reset_flow_state()
+        flow_label = args.flow
+
+    items: List[dict] = []
+    if args.query or args.risk in ("L2", "L3"):
+        q = args.query or args.goal
+        items = get_jit_context(Path.cwd(), query=q, touched_files=args.scope, max_items=4, token_budget=350)
+
+    print(f"[xp start] risk={args.risk} | contract OK | flow={flow_label} | jit={len(items)} item(ns)")
+    if items:
+        print(format_jit_prompt(items))
+    return 0
+
+
 def main() -> int:
     if len(sys.argv) < 2:
-        cmds = "|".join(["contract", "gate", "flow", "evolve", "kit", "memory", "context", "policy", "approve", "session", "conformance", "debt", "worktree", "effort", "compact", "run"])
+        cmds = "|".join(["start", "contract", "gate", "flow", "evolve", "kit", "memory", "context", "policy", "approve", "session", "conformance", "debt", "worktree", "effort", "compact", "mcp", "skills-profile", "run"])
         print(f"Uso: xp <{cmds}> [opções]")
         return 1
 
     subcmd = sys.argv[1]
     rest = sys.argv[2:]
+
+    if subcmd == "start":
+        return _handle_start(rest)
 
     if subcmd in DIRECT_PY_MAP:
         return _run_py(DIRECT_PY_MAP[subcmd], rest)
@@ -97,7 +139,7 @@ def main() -> int:
             return _run_py("xp_gate.py", ["--sync-memory", summary])
         if rest and rest[0] == "search":
             return _run_py("memory_search.py", rest[1:])
-        if rest and rest[0] in ("promote", "consolidate"):
+        if rest and rest[0] in ("promote", "consolidate", "hygiene"):
             return _run_py("memory_store.py", rest)
         return _run_py("memory_archiver.py", rest)
 

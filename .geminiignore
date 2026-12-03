@@ -82,3 +82,17 @@ PLANO-*.md
 PROMPT-*.md
 *PROMPT*
 /SPEC-006-THIN-HARNESS.md
+
+# XP Multi-Agent Kit (regras mescladas)
+.agents/runtime/
+.agents/memory/.memory_index.db
+.agents/memory/.memory_index.db-*
+.agents/memory/archive/
+benchmark/results/
+*.sqlite
+*.sqlite3
+*.db
+*.lock
+package-lock.json
+pnpm-lock.yaml
+yarn.lock

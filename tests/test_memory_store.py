@@ -146,6 +146,83 @@ class TestScopedMultiRepoMemory(unittest.TestCase):
         self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
         self.assertTrue((self.user_dir / "USER_MEMORY.md").is_file())
 
+    def test_get_user_memory_dir_auto_detects_projetos_dev_vault(self) -> None:
+        from scripts.memory_store import get_user_memory_dir
+
+        fake_home = self.root / "fake_home"
+        vault = fake_home / "Documentos" / "dev" / "Projetos-dev"
+        vault.mkdir(parents=True)
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("XP_USER_MEMORY_DIR", None)
+            with patch("pathlib.Path.home", return_value=fake_home):
+                self.assertEqual(get_user_memory_dir(), vault.resolve())
+
+    def test_promote_note_creates_wikilinks_and_respects_locked_true(self) -> None:
+        from scripts.memory_store import promote_vault_note
+
+        vault = self.root / "vault"
+        (vault / "profile").mkdir(parents=True)
+        locked_note = vault / "profile" / "coding-style.md"
+        locked_note.write_text("---\ntitle: Coding Style\nlocked: true\n---\n# Original\n", encoding="utf-8")
+
+        blocked = promote_vault_note(
+            slug="coding-style",
+            folder="profile",
+            title="Tentativa",
+            body="Sobrescrita proibida",
+            user_dir=vault,
+        )
+        self.assertFalse(blocked["written"])
+        self.assertTrue(blocked["locked"])
+        self.assertIn("# Original", locked_note.read_text(encoding="utf-8"))
+
+        created = promote_vault_note(
+            slug="docker-padrao",
+            folder="patterns",
+            title="Docker Multi-Stage Seguro",
+            body="Sempre rodar com usuário non-root e healthcheck.",
+            tags=["docker", "security"],
+            wikilinks=["vito", "Saturn"],
+            user_dir=vault,
+        )
+        self.assertTrue(created["written"])
+        note_path = vault / "patterns" / "docker-padrao.md"
+        self.assertTrue(note_path.is_file())
+        txt = note_path.read_text(encoding="utf-8")
+        self.assertIn("[[vito]]", txt)
+        self.assertIn("docker", txt)
+
+    def test_audit_vault_hygiene_detects_broken_links_missing_repo_and_orphans(self) -> None:
+        from scripts.memory_store import audit_vault_hygiene
+
+        vault = self.root / "hygiene_vault"
+        for sub in ("profile", "patterns", "gotchas", "decisions", "projects"):
+            (vault / sub).mkdir(parents=True)
+        valid_repo = self.root / "real_repo"
+        valid_repo.mkdir()
+        (vault / "projects" / "real.md").write_text(
+            f"---\ntitle: Real\nrepo_path: {valid_repo}\nlast_verified: 2026-12-03\n---\nUsa [[docker-ok]] e [[link-quebrado]].\n",
+            encoding="utf-8",
+        )
+        (vault / "projects" / "ghost.md").write_text(
+            "---\ntitle: Ghost\nrepo_path: /caminho/que/nao/existe/ghost\nlast_verified: 2025-01-01\n---\nSem links.\n",
+            encoding="utf-8",
+        )
+        (vault / "patterns" / "docker-ok.md").write_text(
+            "---\ntitle: Docker OK\nlast_verified: 2026-12-03\n---\nUsado por [[real]].\n",
+            encoding="utf-8",
+        )
+        (vault / "gotchas" / "orphan-note.md").write_text(
+            "---\ntitle: Orfa\n---\nNota solta sem referencias.\n",
+            encoding="utf-8",
+        )
+
+        report = audit_vault_hygiene(vault)
+        self.assertIn("projects/ghost.md", report["missing_repo_paths"])
+        self.assertTrue(any("link-quebrado" in item for item in report["broken_wikilinks"]))
+        self.assertIn("gotchas/orphan-note.md", report["orphans"])
+        self.assertIn("projects/ghost.md", report["stale_notes"])
+
 
 if __name__ == "__main__":
     unittest.main()

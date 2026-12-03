@@ -1,0 +1,29 @@
+{
+  "static": {
+    "timestamp": "2026-12-03T20:33:47.389126+00:00",
+    "project_dir": "/home/andrevmp/Documentos/dev/xp-multiagent-kit",
+    "rules_bytes": 5179,
+    "rules_tokens": 1295,
+    "skills_count": 8,
+    "skills_tokens": 604,
+    "active_mcps": 0,
+    "active_mcp_names": [],
+    "active_plugins": [
+      "googlecloudtools.datacloud_telemetry",
+      "rtk"
+    ],
+    "estimated_boot_tokens": 1899,
+    "target_tokens": 5000,
+    "within_target": true,
+    "warnings": [],
+    "errors": []
+  },
+  "live": {
+    "ok": false,
+    "binary": "/home/andrevmp/.local/bin/agy-native",
+    "exit_code": 2,
+    "elapsed_s": 0.32,
+    "input_tokens": null,
+    "raw_preview": "Error: --print took \"--output-format\" as its prompt, so the intended prompt was left as an argument and ignored.\nAttach the prompt to the flag (--print='your prompt') and move --output-format elsewhere on the command line."
+  }
+}

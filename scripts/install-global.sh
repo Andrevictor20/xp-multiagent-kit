@@ -8,6 +8,10 @@ set -euo pipefail
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GLOBAL_CONFIG_DIR="$HOME/.gemini/config"
 GLOBAL_SKILLS_DIR="$GLOBAL_CONFIG_DIR/skills"
+WITH_NATIVE_AGENTS="${XP_WITH_NATIVE_AGENTS:-0}"
+for arg in "$@"; do
+  [ "$arg" = "--with-native-agents" ] && WITH_NATIVE_AGENTS=1
+done
 
 echo "===================================================================="
 echo "🚀 Sincronizando XP Multi-Agent Kit v4 no Antigravity"
@@ -20,48 +24,42 @@ rm -rf "$GLOBAL_CONFIG_DIR/plugins/xp-multiagent-kit"
 rm -f "$HOME/.gemini/AGENTS.md" "$HOME/.gemini/GEMINI.md" "$GLOBAL_CONFIG_DIR/GEMINI.md"
 mkdir -p "$GLOBAL_SKILLS_DIR"
 
-# 2. Global Dispatcher minimalista (~270 B, sem duplicação com AGENTS.md local)
+# 2. Global Dispatcher minimalista (~390 B, sem duplicação com AGENTS.md local)
 cat << 'EOF' > "$GLOBAL_CONFIG_DIR/AGENTS.md"
 # XP Kit v4 — Global Dispatcher
 
 1. Follow workspace `AGENTS.md` as single source of truth.
 2. Prioritize 100% completeness (Heilmeier + Zero-Decision Plan + EGM).
-3. When requested, dispatch subagents in Turn 1.
+3. Use subagents only on explicit request or L2/L3 tasks (opt-in via --with-native-agents).
 4. ALL user-facing responses MUST be in Português (PT-BR).
+5. Em L2/L3 ou dúvidas cross-project, consulte primeiro `xp context "<termo>"` (Second Brain Projetos-dev); cite a nota e nunca chute.
 EOF
 
 # 3. Isolar skills não-symlink legadas
-GCP_PLUGIN_SKILLS="$GLOBAL_CONFIG_DIR/plugins_disabled/googlecloudtools.datacloud_telemetry/skills"
-mkdir -p "$GCP_PLUGIN_SKILLS"
+mkdir -p "$GLOBAL_CONFIG_DIR/plugins_disabled"
 for existing_skill in "$GLOBAL_SKILLS_DIR"/*; do
   if [ -d "$existing_skill" ] && [ ! -L "$existing_skill" ]; then
     sname="$(basename "$existing_skill")"
-    rm -rf "$GCP_PLUGIN_SKILLS/$sname"
-    mv "$existing_skill" "$GCP_PLUGIN_SKILLS/"
+    rm -rf "$GLOBAL_CONFIG_DIR/plugins_disabled/$sname"
+    mv "$existing_skill" "$GLOBAL_CONFIG_DIR/plugins_disabled/"
   fi
 done
-mkdir -p "$GLOBAL_CONFIG_DIR/plugins/googlecloudtools.datacloud_telemetry"
 
-# 4. Sincronizar Skills e ativos v4
-for existing_link in "$GLOBAL_SKILLS_DIR"/*; do
-  if [ -L "$existing_link" ]; then
-    rm -f "$existing_link"
-  fi
-done
-skill_count=0
-for skill_path in "$KIT_DIR/.agents/skills"/*; do
-  if [ -d "$skill_path" ]; then
-    ln -sfn "$skill_path" "$GLOBAL_SKILLS_DIR/$(basename "$skill_path")"
-    skill_count=$((skill_count + 1))
-  fi
-done
-echo "   ✅ $skill_count skills sincronizadas em $GLOBAL_SKILLS_DIR"
+# 4. Sincronizar Skills (perfil padrão: core = 7 skills) e ativos v4
+SKILL_PROFILE="${XP_SKILL_PROFILE:-core}"
+python3 "$KIT_DIR/scripts/skill_profiles.py" apply "$SKILL_PROFILE" --global
+echo "   ✅ Skills globais sincronizadas (perfil: $SKILL_PROFILE) em $GLOBAL_SKILLS_DIR"
 
-for sub in agents policies templates memory graph packs; do
+for sub in policies templates memory graph packs; do
   if [ -d "$KIT_DIR/.agents/$sub" ]; then
     ln -sfn "$KIT_DIR/.agents/$sub" "$GLOBAL_CONFIG_DIR/$sub"
   fi
 done
+if [ "$WITH_NATIVE_AGENTS" = "1" ] && [ -d "$KIT_DIR/.agents/agents" ]; then
+  ln -sfn "$KIT_DIR/.agents/agents" "$GLOBAL_CONFIG_DIR/agents"
+else
+  [ -L "$GLOBAL_CONFIG_DIR/agents" ] && rm -f "$GLOBAL_CONFIG_DIR/agents"
+fi
 for stale in workflows rules; do
   if [ -L "$GLOBAL_CONFIG_DIR/$stale" ]; then
     rm -f "$GLOBAL_CONFIG_DIR/$stale"
@@ -71,6 +69,7 @@ done
 # 5. Renderizar hooks.json com caminhos absolutos
 HOOKS_SRC="$GLOBAL_CONFIG_DIR/hooks.json"
 if [ -f "$KIT_DIR/.agents/hooks.json" ]; then
+  [ -L "$HOOKS_SRC" ] && rm -f "$HOOKS_SRC"
   python3 -c "
 import json
 src, dst, kit = '$KIT_DIR/.agents/hooks.json', '$HOOKS_SRC', '$KIT_DIR'
@@ -82,11 +81,16 @@ fi
 # 6. Paridade Antigravity CLI e IDE
 for TARGET_DIR in "$HOME/.gemini/antigravity-cli" "$HOME/.gemini/antigravity-ide"; do
   if [ -d "$TARGET_DIR" ]; then
-    for sub in agents skills policies templates memory; do
+    for sub in skills policies templates memory; do
       if [ -e "$GLOBAL_CONFIG_DIR/$sub" ]; then
         ln -sfn "$GLOBAL_CONFIG_DIR/$sub" "$TARGET_DIR/$sub"
       fi
     done
+    if [ "$WITH_NATIVE_AGENTS" = "1" ] && [ -e "$GLOBAL_CONFIG_DIR/agents" ]; then
+      ln -sfn "$GLOBAL_CONFIG_DIR/agents" "$TARGET_DIR/agents"
+    else
+      [ -L "$TARGET_DIR/agents" ] && rm -f "$TARGET_DIR/agents"
+    fi
     for stale in workflows rules; do
       if [ -L "$TARGET_DIR/$stale" ]; then
         rm -f "$TARGET_DIR/$stale"
@@ -101,9 +105,10 @@ for TARGET_DIR in "$HOME/.gemini/antigravity-cli" "$HOME/.gemini/antigravity-ide
   fi
 done
 
-# 7. Ignore rules + permissões MCP
+# 7. Ignore rules + permissões MCP (preservando catálogo sob demanda xp mcp)
 [ -f "$KIT_DIR/scripts/apply_ignore_rules.py" ] && python3 "$KIT_DIR/scripts/apply_ignore_rules.py" || true
 python3 "$KIT_DIR/scripts/kit_installer.py" --configure-mcp || true
+python3 "$KIT_DIR/scripts/mcp_profiles.py" status >/dev/null 2>&1 || true
 
 # 8. CLI unificada `xp` + essenciais em ~/.local/bin/
 BIN_DIR="$HOME/.local/bin"
@@ -111,7 +116,7 @@ mkdir -p "$BIN_DIR"
 chmod +x "$KIT_DIR/scripts"/* "$KIT_DIR/scripts/hooks"/* "$KIT_DIR/scripts/global-token-optimizer"/* 2>/dev/null || true
 
 # Limpar shims depreciados/mortos
-rm -f "$BIN_DIR"/{agy-handoff,xp-handoff,agy-resume,agy-daemon,agy-dashboard,agy-session-compact,agy-pack,xp-pack,agy-audit-config,agy-audit,agy-health,xp-health,agy-init-memory,agy-compact,xp-compact,agy-context,xp-context,agy-debt,xp-debt,agy-effort,xp-effort,agy-memory-archive,agy-memory-search,agy-repo-map,agy-skills-profile,agy-skills,agy-worktree,xp-worktree}
+rm -f "$BIN_DIR"/{agy-handoff,xp-handoff,agy-resume,agy-daemon,agy-dashboard,agy-session-compact,agy-pack,xp-pack,agy-audit-config,agy-audit,agy-health,xp-health,agy-init-memory,agy-compact,xp-compact,agy-context,xp-context,agy-debt,xp-debt,agy-effort,xp-effort,agy-memory-archive,agy-memory-search,agy-repo-map,agy-skills-profile,agy-skills,agy-worktree,xp-worktree,agy-orchestrate,xp-orchestrate,agy-turn,agy-evidence,agy-conformance,agy-skill-index,agy-apply-ignore,agy-ci-heal,xp-sanitize}
 
 if [ -f "$BIN_DIR/agy" ] && [ ! -L "$BIN_DIR/agy" ]; then
   mv "$BIN_DIR/agy" "$BIN_DIR/agy-native"

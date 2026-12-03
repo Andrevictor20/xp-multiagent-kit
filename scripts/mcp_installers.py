@@ -60,6 +60,8 @@ class McpConfigurator:
                 pass
 
         servers = build_mcp_servers_dict(self.home_dir)
+        catalog_path = gemini_dir / "config" / "mcp_catalog.json"
+        catalog_managed = catalog_path.is_file()
         for p in [
             gemini_dir / "config" / "mcp_config.json",
             gemini_dir / "antigravity-ide" / "mcp_config.json",
@@ -70,12 +72,13 @@ class McpConfigurator:
                 mcp_data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"mcpServers": {}}
                 if "mcpServers" not in mcp_data:
                     mcp_data["mcpServers"] = {}
-                for s_name, s_cfg in servers.items():
-                    cur = mcp_data["mcpServers"].get(s_name, {})
-                    cur.update(s_cfg)
-                    cur.pop("autoApprove", None)
-                    cur.pop("alwaysAllow", None)
-                    mcp_data["mcpServers"][s_name] = cur
+                if not catalog_managed:
+                    for s_name, s_cfg in servers.items():
+                        cur = mcp_data["mcpServers"].get(s_name, {})
+                        cur.update(s_cfg)
+                        cur.pop("autoApprove", None)
+                        cur.pop("alwaysAllow", None)
+                        mcp_data["mcpServers"][s_name] = cur
                 for root_key in ("autoApprove", "auto_approve", "approval_mode"):
                     mcp_data.pop(root_key, None)
                 p.write_text(json.dumps(mcp_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

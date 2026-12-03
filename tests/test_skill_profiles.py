@@ -15,6 +15,7 @@ from scripts.skill_profiles import (
     apply_profile_move,
     apply_profile_symlinks,
     detect_current_profile,
+    detect_stack_profile,
     disable_skill,
     enable_skill,
     get_profile_skills,
@@ -53,7 +54,7 @@ class TestSkillProfilesDefinitions(unittest.TestCase):
         self.assertIn("craft-critique", frontend)
 
     def test_skill_descriptions_loaded_from_frontmatter(self):
-        self.assertEqual(len(SKILL_DESCRIPTIONS), 24)
+        self.assertEqual(len(SKILL_DESCRIPTIONS), 23)
         for name, desc in SKILL_DESCRIPTIONS.items():
             self.assertTrue(desc, f"Descrição vazia para {name}")
             self.assertLessEqual(len(desc), 110, f"Descrição longa demais para {name}: {len(desc)}")
@@ -138,6 +139,22 @@ class TestSkillProfilesCLI(unittest.TestCase):
         self.assertEqual(main(["list"]), 0)
         self.assertEqual(main(["status"]), 0)
         self.assertEqual(main(["apply", "core", "--dry-run"]), 0)
+
+    def test_detect_stack_profile_and_auto_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            self.assertEqual(detect_stack_profile(p), "core")
+
+            (p / "package.json").write_text('{"dependencies": {"react": "18.0.0"}}', encoding="utf-8")
+            self.assertEqual(detect_stack_profile(p), "frontend")
+
+            (p / "Dockerfile").write_text("FROM python:3.11\n", encoding="utf-8")
+            self.assertEqual(detect_stack_profile(p), "all")
+
+            (p / "package.json").unlink()
+            self.assertEqual(detect_stack_profile(p), "backend")
+
+            self.assertEqual(main(["auto", "--dir", str(p)]), 0)
 
 
 if __name__ == "__main__":

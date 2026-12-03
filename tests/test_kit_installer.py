@@ -202,6 +202,40 @@ class TestProjectInstaller(unittest.TestCase):
         self.assertFalse((self.project_dir / ".agents").exists())
         self.assertFalse((self.project_dir / "AGENTS.md").exists())
 
+    def test_install_project_merges_existing_ignore_without_overwriting_custom(self):
+        custom = self.project_dir / ".geminiignore"
+        custom.write_text("# Custom project rule\nmy_secret_build/\n", encoding="utf-8")
+        installer = ProjectInstaller(kit_dir=self.kit_dir)
+        res = installer.install_project(self.project_dir, use_symlinks=True)
+        self.assertTrue(res["ok"])
+        merged = custom.read_text(encoding="utf-8")
+        self.assertIn("my_secret_build/", merged)
+        self.assertIn("node_modules/", merged)
+
+    def test_install_project_applies_core_skills_profile_by_default(self):
+        for s in ("tdd-safety-net", "project-memory", "craft", "database-architecture"):
+            sdir = self.kit_dir / ".agents" / "skills" / s
+            sdir.mkdir(parents=True)
+            (sdir / "SKILL.md").write_text(f"---\nname: {s}\ndescription: desc\n---\n", encoding="utf-8")
+        installer = ProjectInstaller(kit_dir=self.kit_dir)
+        res = installer.install_project(self.project_dir, use_symlinks=True)
+        self.assertTrue(res["ok"])
+        installed_skills = {p.name for p in (self.project_dir / ".agents" / "skills").iterdir()}
+        self.assertEqual(installed_skills, {"tdd-safety-net", "project-memory"})
+
+    def test_install_project_native_agents_opt_in(self):
+        (self.kit_dir / ".agents" / "agents" / "builder").mkdir(parents=True)
+        (self.kit_dir / ".agents" / "agents" / "builder" / "agent.md").write_text("# Builder\n", encoding="utf-8")
+        installer = ProjectInstaller(kit_dir=self.kit_dir)
+
+        res_default = installer.install_project(self.project_dir, use_symlinks=True)
+        self.assertTrue(res_default["ok"])
+        self.assertFalse((self.project_dir / ".agents" / "agents").exists())
+
+        res_opt_in = installer.install_project(self.project_dir, use_symlinks=True, with_native_agents=True)
+        self.assertTrue(res_opt_in["ok"])
+        self.assertTrue((self.project_dir / ".agents" / "agents").exists())
+
 
 class TestKitDoctor(unittest.TestCase):
     """AC-6 & AC-2: Diagnóstico e auditoria do ambiente com agy-kit doctor."""
@@ -305,6 +339,43 @@ class TestMcpConfigurator(unittest.TestCase):
         self.assertNotIn("open-design", mcp_data.get("mcpServers", {}))
 
         self.assertNotIn("code-review-graph", mcp_data.get("mcpServers", {}))
+
+
+class TestDocumentosDevMigrationSupport(unittest.TestCase):
+    """Garante suporte a projetos e kit em ~/Documentos/dev durante instalacao global."""
+
+    def test_global_installer_syncs_projects_in_documentos_dev(self):
+        temp_dir = tempfile.mkdtemp()
+        try:
+            home_dir = Path(temp_dir) / "home"
+            kit_dir = home_dir / "Documentos" / "dev" / "xp-multiagent-kit"
+            (kit_dir / ".agents" / "skills").mkdir(parents=True)
+            (kit_dir / "AGENTS.md").write_text("# Kit\n", encoding="utf-8")
+            (kit_dir / "scripts").mkdir(parents=True)
+
+            proj_dir = home_dir / "Documentos" / "dev" / "meu-app"
+            (proj_dir / ".agents").mkdir(parents=True)
+            (proj_dir / "AGENTS.md").write_text("# App\n", encoding="utf-8")
+
+            with patch("scripts.kit_installer.McpConfigurator.configure_all", return_value={"ok": True}), \
+                 patch("scripts.kit_installer.RtkInstaller.install", return_value={"ok": True}), \
+                 patch("scripts.kit_installer.AletheInstaller.install", return_value={"ok": True}), \
+                 patch("scripts.kit_installer.HostAdapters.install_global_hosts", return_value=[]):
+                res = GlobalInstaller(kit_dir=kit_dir, home_dir=home_dir).install_global(targets="antigravity")
+
+            self.assertTrue(res["ok"])
+            self.assertTrue(any("meu-app" in a for a in res["actions"]))
+            self.assertEqual((proj_dir / ".agents" / "skills").resolve(), (kit_dir / ".agents" / "skills").resolve())
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def test_agy_wrapper_and_install_global_support_documentos_dev(self):
+        root = Path(__file__).resolve().parent.parent
+        wrapper = (root / "scripts" / "global-token-optimizer" / "agy-wrapper.sh").read_text(encoding="utf-8")
+        self.assertIn("Documentos/dev/xp-multiagent-kit/scripts/agy_effort_router.py", wrapper)
+
+        installer_sh = (root / "scripts" / "install-global.sh").read_text(encoding="utf-8")
+        self.assertIn('rm -f "$HOOKS_SRC"', installer_sh)
 
 
 if __name__ == "__main__":

@@ -76,6 +76,20 @@ scratch/
 *.pdf
 *.wasm
 
+# Estado transiente do XP Kit, bancos SQLite e lockfiles
+.agents/runtime/
+.agents/memory/.memory_index.db
+.agents/memory/.memory_index.db-*
+.agents/memory/archive/
+benchmark/results/
+*.sqlite
+*.sqlite3
+*.db
+*.lock
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
 # Planos de modificação e prompts de trabalho temporários
 PLANO-*.md
 *PLANO*

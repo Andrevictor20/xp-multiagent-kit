@@ -107,12 +107,40 @@ def discover_all_project_directories() -> List[Path]:
     return sorted(list(projects))
 
 
+def merge_ignore_content(existing: str, template: str) -> str:
+    """Faz merge idempotente: preserva customizações existentes e adiciona só padrões ausentes."""
+    existing_rules = {
+        line.strip()
+        for line in existing.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+    missing: List[str] = []
+    seen_missing: Set[str] = set()
+    for line in template.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s not in existing_rules and s not in seen_missing:
+            missing.append(s)
+            seen_missing.add(s)
+    if not missing:
+        return existing
+    base = existing.rstrip("\n")
+    block = "\n".join(missing)
+    return f"{base}\n\n# XP Multi-Agent Kit (regras mescladas)\n{block}\n" if base else f"{block}\n"
+
+
 def apply_ignore_to_directory(project_dir: Path, template_content: str) -> List[str]:
     created = []
     for filename in (".geminiignore", ".antigravityignore"):
         target = project_dir / filename
         try:
-            target.write_text(template_content, encoding="utf-8")
+            if target.is_file():
+                existing = target.read_text(encoding="utf-8", errors="ignore")
+                merged = merge_ignore_content(existing, template_content)
+                target.write_text(merged, encoding="utf-8")
+            else:
+                target.write_text(template_content, encoding="utf-8")
             created.append(filename)
         except Exception as e:
             sys.stderr.write(f"Erro ao gravar {target}: {e}\n")

@@ -87,6 +87,44 @@ class TestMemorySearch(unittest.TestCase):
         self.assertIn("L-001", formatted)
         self.assertLess(len(formatted.split("\n")), 20)
 
+    def test_recursive_obsidian_vault_indexing_with_frontmatter_and_wikilinks(self):
+        from scripts.memory_search import search_memory
+
+        vault = self.workspace / "Projetos-dev"
+        (vault / "patterns").mkdir(parents=True)
+        (vault / "projects").mkdir(parents=True)
+        (vault / ".obsidian").mkdir(parents=True)
+        (vault / ".obsidian" / "ignored.md").write_text("# Ignorar\n", encoding="utf-8")
+        (vault / "patterns" / "docker-padrao.md").write_text(
+            "---\n"
+            "title: Padrão Docker Multi-Stage\n"
+            "type: pattern\n"
+            "tags: [docker, security]\n"
+            "last_verified: 2026-12-03\n"
+            "---\n"
+            "# Padrão Docker Multi-Stage\n\n"
+            "- [pattern] Usar imagem alpine com usuário non-root em [[vito]] e [[Saturn]].\n",
+            encoding="utf-8",
+        )
+        (vault / "projects" / "vito.md").write_text(
+            "---\n"
+            "title: Vito\n"
+            "type: project\n"
+            f"repo_path: {self.workspace / 'vito'}\n"
+            "---\n"
+            "# Vito\n\nApp mobile Expo + Go backend usando [[docker-padrao]].\n",
+            encoding="utf-8",
+        )
+
+        hits = search_memory(self.workspace, "alpine non-root docker", scope="user", user_dir=vault)
+        self.assertTrue(hits, "FTS5 deve indexar recursivamente subpastas do Second Brain")
+        self.assertEqual(hits[0]["scope"], "user")
+        self.assertIn("patterns/docker-padrao.md", hits[0]["source_file"])
+
+        proj_hits = search_memory(self.workspace, "Expo backend", scope="user", user_dir=vault)
+        self.assertTrue(proj_hits, "FTS5 deve indexar notas de projects/ no Second Brain")
+        self.assertIn("projects/vito.md", proj_hits[0]["source_file"])
+
 
 if __name__ == "__main__":
     unittest.main()
