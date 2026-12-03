@@ -109,8 +109,15 @@ python3 benchmark/llm_aggregate.py
 python3 scripts/xp kit eval compare benchmark/results/llm_baseline.jsonl benchmark/results/llm_kit.jsonl
 ```
 
+### Trilha Boot Cost & Orçamento v4.1 (sem LLM, < 1 s)
+```bash
+xp kit doctor --budget            # auditoria de regras, memória, skills, MCPs e ignores
+python3 benchmark/boot_cost.py    # mede boot cost estático (~1.899 tokens vs meta < 5.000)
+```
+
 ## 4. Arquivos
 
+- `boot_cost.py` — auditoria de custo de boot estático/live do harness v4.1 (`results/boot_cost_latest.json`)
 - `substrate/` — repositório controlado (3 módulos + 24 testes)
 - `scenarios.py` — os 16 cenários declarativos (dados, não código)
 - `oracles.py` — verdades fundamentais independentes do kit

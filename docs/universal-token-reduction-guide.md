@@ -1,65 +1,92 @@
 # 📘 Universal Token Reduction Guide — Antigravity (IDE & CLI)
 
-This guide presents **operational best practices and tools** to maintain strict token consumption control in **Antigravity (IDE and CLI)**, in **any project or situation**, ensuring faster responses, lower latency, and quota preservation (5-hour and weekly windows).
+This guide presents **operational best practices and v4.1 tools** to maintain strict token consumption control in **Antigravity (IDE and CLI)**, in **any project or situation**, ensuring faster responses, high Prefix Cache hit rates, lower latency, and quota preservation (5-hour and weekly windows).
 
 ---
 
-## 🎯 The 5 Golden Rules of Token Economy
+## 🎯 The 7 Golden Rules of Token Economy (v4.1)
 
-### 1. The 25 Turns / 50k Tokens Rule (Preventive Reset)
-- **The Problem:** Antigravity retransmits the entire conversation history on every new turn. In chats exceeding 25 turns, a simple 2-line question can cost 80,000 tokens just in repeated history.
-- **The Solution:** Upon reaching 20 to 25 turns or during long sessions, compact the session and start a fresh chat:
+### 1. Zero-Bloat Boot: On-Demand MCPs (`xp mcp`) & Lean Skills (`xp skills-profile`)
+- **The Problem:** Keeping 5+ global MCP servers and 25+ skills enabled injects tens of thousands of schema tokens into Turn 1 of every session — even when you are just editing a Python file.
+- **The Solution:**
+  - Keep the daily global MCP profile on `minimal` (**0 active MCPs**, preserving all configs in `~/.gemini/config/mcp_catalog.json`), and enable tools only when needed:
+    ```bash
+    xp mcp status
+    xp mcp profile web        # Playwright only
+    xp mcp profile mobile     # mobile-mcp + image-compare + expo
+    xp mcp profile minimal    # Back to 0 MCPs
+    xp mcp auto --apply       # Auto-detect from project manifests
+    ```
+  - Keep global skills on the `core` profile (7 universal skills) and let `kit_installer.py init` / `xp skills-profile auto` enable stack-specific skills per repository.
+  - Export native agent definitions only when needed (`--with-native-agents`).
+
+---
+
+### 2. Protect the Prefix Cache (No Mid-Session Rule/Memory Edits)
+- **The Problem:** Mutating `AGENTS.md`, `GEMINI.md`, or `.agents/memory/PROJECT_MEMORY.md` halfway through a conversation invalidates the LLM's Prefix Cache, forcing full-context re-billing on subsequent turns.
+- **The Solution:**
+  - Keep `AGENTS.md` and `PROJECT_MEMORY.md` **strictly immutable** during active turns.
+  - Record findings, `tried[]` dead-ends, and `never[]` rules only in `.agents/runtime/run.json`.
+  - Flush hot memory only at session close:
+    ```bash
+    xp session handoff --flush-memory
+    ```
+
+---
+
+### 3. Express Route `L0` & Single-Turn `xp start`
+- **The Problem:** Running 4 separate CLI setup calls (`xp contract`, `xp flow`, `xp context`, `xp policy`) adds extra round-trips that retransmit the full history.
+- **The Solution:**
+  - **L0 Express Route:** Single-file edits (≤ 30 lines, no API/DB/security/architecture changes) skip `xp contract`, `xp flow`, and `xp context` and validate directly with a filtered native test command (`--quiet`, `tail -n 40`).
+  - **L1+ Single-Turn Bootstrap:** Initialize contract, workflow state, and bounded JIT context (≤ 350 tokens) in one call:
+    ```bash
+    xp start --risk L1 --goal "Fix parser edge case" --scope src/parser.py --verify "pytest -q"
+    ```
+
+---
+
+### 4. The 25 Turns / 50k Tokens Rule (Preventive Reset)
+- **The Problem:** Antigravity retransmits the conversation history on every new turn. In long chats, even small follow-ups consume tens of thousands of tokens in repeated history.
+- **The Solution:** Compact the session and start a fresh chat:
   ```bash
   xp session compact
   ```
-- **Outcome:** The new chat starts cleanly via `xp session resume`, saving **over 90% of tokens per message**.
+- **Outcome:** The new chat resumes cleanly via `xp session resume` (or live `handoff.md`), saving **over 90% of tokens per message**.
 
 ---
 
-### 2. Reasoning Modulation (Adaptive Thinking Tokens)
-- **The Problem:** Advanced reasoning models generate between 3,000 and 8,000 internal thinking tokens even for trivial mechanical tasks (fixing CSS, renaming variables, creating commits).
-- **The Solution:** In the CLI, select the corresponding effort profile:
-  - `agy-fast "adjust button margin"`: Activates `--effort low` (saves ~80% of thinking tokens).
-  - `agy "implement endpoint X"`: Standard balanced mode (`--effort medium`).
-  - `agy-deep "analyze race condition"`: Reserves `--effort high` for deep reasoning.
+### 5. Reasoning Modulation with Gemini 4 (`xp effort`)
+- **The Problem:** High-effort reasoning generates thousands of thinking tokens even on trivial mechanical tasks.
+- **The Solution:** Match task risk to the Gemini 4 routing matrix (`xp effort "<prompt>"`):
+  - `L0`: **Gemini 4 Hydrogen** (`low`) — `agy-fast "adjust button margin"`
+  - `L1`: **Gemini 4 Hydrogen** (`medium`) or **Gemini 4 Neon** (`low`/`medium`) — `agy "implement endpoint X"`
+  - `L2`: **Gemini 4 Neon** (`medium`/`high`)
+  - `L3`: **Gemini 4 Carbon** (`high`) — `agy-deep "analyze race condition"`
 
 ---
 
-### 3. Tool Anti-Flood Protocol (`agy-sanitize`)
-- **The Problem:** Running commands like `npm test`, `pytest`, `docker build`, or `cargo build` dumps hundreds of log lines into the chat. Once in the history, these lines are billed on every subsequent turn.
-- **The Solution:** Run commands via `agy-sanitize` or use pipes:
-  ```bash
-  # Direct wrapper:
-  agy-sanitize pytest -v
-
-  # Or via pipe:
-  npm test | agy-sanitize
-  cargo build | agy-sanitize
-  ```
-- **Outcome:** Preserves the first 10 lines and the last 20 lines (errors and diagnostics) while suppressing intermediate lines with a clear indicator, preserving 100% of the original command exit code.
-
----
-
-### 4. Surgical Code Inspection vs Blind Chunking ($O(N^2)$)
-- **The Problem:** Reading entire files consumes thousands of tokens, but blindly chunking into multiple sequential contiguous blocks (e.g. 1-40, then 41-80, then 81-120) creates quadratic history growth across intermediate sub-steps ($O(N^2)$), retransmitting previous tool outputs on each round-trip.
+### 6. Tool Anti-Flood Protocol (`agy-sanitize`) & Surgical Reads
+- **The Problem:** Unfiltered logs (`npm test`, `pytest`, `docker build`) or blind sequential chunk reads (lines 1–40, 41–80, 81–120) cause quadratic history growth ($O(N^2)$).
 - **The Solution:**
-  - Practice **Symbol-First Navigation**: consult the codebase map and locate the exact line of the symbol via targeted search.
-  - When inspecting code, read the **entire file in one call** if it fits within the single-read threshold; only if it exceeds the limit should you target the exact symbol window. Reducing turns is worth more than shrinking each individual output.
-  - The native `smart-tool-optimizer` hook enforces these thresholds (defined in `scripts/kit_constants.py`) and detects repeated contiguous reads, which are the hallmark of blind chunking.
+  - Pipe verbose commands through `agy-sanitize` (or use `--quiet` / `tail -n 40`):
+    ```bash
+    agy-sanitize pytest -v
+    npm test | agy-sanitize
+    ```
+  - Read whole files in 1 call when ≤ 300 lines; use targeted symbol/line ranges for larger files.
+  - Batch independent tool calls in parallel in the same turn.
 
 ---
 
-### 5. Global Diet and Exclusion Templates (`.geminiignore`)
-- **The Problem:** Leaving oversized rules in `~/.gemini/config/rules/` or forgetting to ignore `node_modules` / `.venv` causes the agent to index gigabytes of unnecessary code.
+### 7. Budget Audits & Idempotent Ignore Shielding
+- **The Problem:** Over time, new rules, skills, MCPs, SQLite databases, or lockfiles silently inflate context.
 - **The Solution:**
-  - Periodically audit global and repository configurations:
+  - Run the automated budget doctor periodically:
     ```bash
-    xp kit doctor
+    xp kit doctor --budget
+    python3 benchmark/boot_cost.py
     ```
-  - Copy the universal template to new projects:
-    ```bash
-    cp /path/to/kit/templates/universal.geminiignore .geminiignore
-    ```
+  - Keep `.antigravityignore` and `.geminiignore` synced (done automatically with idempotent merge by `xp kit init <repo>`), excluding `.agents/runtime/`, `*.db`, `*.sqlite*`, lockfiles, and `benchmark/results/`.
 
 ---
 
@@ -67,13 +94,16 @@ This guide presents **operational best practices and tools** to maintain strict 
 
 | Utility | Purpose | Usage |
 | :--- | :--- | :--- |
-| `agy-fast` | Runs CLI with reduced effort (thinking token savings) | `agy-fast "instruction"` |
-| `agy-deep` | Runs CLI with maximum effort for critical problems | `agy-deep "complex instruction"` |
-| `agy-sanitize` | Truncates terminal output and prevents log floods | `agy-sanitize <command>` or `<cmd> \| agy-sanitize` |
-| `xp session compact` | Compacts session state to reset long chats | `xp session compact` / `xp session resume` |
-| `xp context <query>` | JIT retrieval across `repo:` and `user:` memory (≤ 350 tokens) | `xp context "auth" --scope all --files src/auth.py` |
+| `xp kit doctor --budget` | Audits rules, hot memory, skills, MCPs/plugins, and ignore coverage | `xp kit doctor --budget` |
+| `xp mcp` | Switches on-demand MCP profiles (`minimal` = 0 MCPs) | `xp mcp status` / `xp mcp profile web` |
+| `xp skills-profile` | Manages `core` / stack skill profiles | `xp skills-profile status` / `xp skills-profile auto` |
+| `xp start` | Single-turn `L1+` contract + flow + JIT context bootstrap | `xp start --risk L1 --goal "..." --verify "..."` |
+| `xp effort` | Routes risk to Gemini 4 (`Hydrogen`/`Neon`/`Carbon`) | `xp effort "fix typo"` |
+| `agy-fast` / `agy-deep` | Runs CLI with reduced or maximum effort | `agy-fast "instruction"` / `agy-deep "instruction"` |
+| `agy-sanitize` | Truncates terminal output while preserving exit code | `agy-sanitize <command>` or `<cmd> \| agy-sanitize` |
+| `xp session` | Compacts, resumes, or flushes memory at close | `xp session handoff --flush-memory` |
+| `xp context <query>` | JIT retrieval across `repo:` and Second Brain (`Projetos-dev`) | `xp context "auth" --scope all --files src/auth.py` |
 | `xp policy show <id>` | Loads a single governance policy on demand | `xp policy show token-economy` |
-| `xp kit doctor` | Audits governance, context budgets, and descriptions (≤ 110 chars) | `xp kit doctor` |
 
 ---
 
@@ -81,5 +111,5 @@ This guide presents **operational best practices and tools** to maintain strict 
 
 When a complex task demands maximum focus:
 1. **Avoid broad exploratory tasks:** Ask only for the strictly necessary modification.
-2. **Execute a single RED -> GREEN cycle:** Do not initiate new epics or peripheral refactorings.
-3. **Generate checkpoint immediately:** Save current state with `xp session compact` to avoid leaving work half-done.
+2. **Execute a single RED → GREEN cycle:** Do not initiate new epics or peripheral refactorings.
+3. **Flush and reset cleanly:** Close with `xp session handoff --flush-memory` or `xp session compact` before starting a new chat.
