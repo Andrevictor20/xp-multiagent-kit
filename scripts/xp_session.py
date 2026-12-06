@@ -179,6 +179,11 @@ def main() -> int:
         else:
             dest = write_handoff_file(contract, Path(args.out) if args.out else None)
             print(f"Handoff gravado em: {dest}")
+        try:
+            from scripts.memory_capture import capture_session_candidates
+            capture_session_candidates()
+        except Exception:
+            pass
         if args.flush_memory:
             flush_session_memory(args.flush_memory)
         return 0

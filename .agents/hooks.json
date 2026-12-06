@@ -41,11 +41,11 @@
       }
     ]
   },
-  "dynamic-effort-router": {
-    "PreInvocation": [
+  "session-memory-capture": {
+    "Stop": [
       {
         "type": "command",
-        "command": "python3 ${KIT_ROOT}/scripts/hooks/dynamic_effort_hook.py",
+        "command": "python3 ${KIT_ROOT}/scripts/memory_capture.py --stop-hook",
         "timeout": 5
       }
     ]

@@ -223,6 +223,32 @@ class TestScopedMultiRepoMemory(unittest.TestCase):
         self.assertIn("gotchas/orphan-note.md", report["orphans"])
         self.assertIn("projects/ghost.md", report["stale_notes"])
 
+    def test_repo_remote_identity_links_worktrees_and_hygiene(self) -> None:
+        from scripts.memory_store import audit_vault_hygiene, normalize_git_remote, promote_vault_note
+
+        self.assertEqual(normalize_git_remote("git@github.com:User/My-Repo.git"), "github.com/user/my-repo")
+        self.assertEqual(normalize_git_remote("https://token@github.com/User/My-Repo.git"), "github.com/user/my-repo")
+
+        vault = self.root / "remote_vault"
+        (vault / "projects").mkdir(parents=True)
+        res = promote_vault_note(
+            slug="meu-projeto",
+            folder="projects",
+            title="Meu Projeto",
+            body="Decisão principal de arquitetura.",
+            repo_path="/caminho/antigo/outra-maquina/meu-projeto",
+            repo_remote="github.com/user/my-repo",
+            user_dir=vault,
+        )
+        self.assertTrue(res["written"])
+        note_txt = (vault / "projects" / "meu-projeto.md").read_text(encoding="utf-8")
+        self.assertIn("repo_remote: github.com/user/my-repo", note_txt)
+
+        # Quando o workspace atual tem o mesmo repo_remote (ex: worktree/outra máquina), não é ghost
+        with patch("scripts.memory_store.get_repo_remote_id", return_value=("github.com/user/my-repo", "abc123def456")):
+            report = audit_vault_hygiene(vault, workspace=self.repo_a)
+            self.assertNotIn("projects/meu-projeto.md", report["missing_repo_paths"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ import datetime
 import hashlib
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -57,6 +58,34 @@ def get_user_memory_dir(override: Optional[Path] = None) -> Path:
     if default_vault.is_dir():
         return default_vault.resolve()
     return (Path.home() / ".xp-kit" / "memory").resolve()
+
+
+def normalize_git_remote(url: str) -> str:
+    """Normaliza URL SSH/HTTPS de git remote para formato canônico host/owner/repo."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    scp = re.match(r"^(?:[^@]+@)?([^:/]+):(.+)$", raw)
+    if scp and "://" not in raw:
+        cleaned = f"{scp.group(1)}/{scp.group(2)}"
+    else:
+        cleaned = re.sub(r"^[a-z]+://(?:[^@/]+@)?", "", raw, flags=re.IGNORECASE)
+    cleaned = cleaned.rstrip("/").removesuffix(".git").lower()
+    return cleaned
+
+
+def get_repo_remote_id(workspace: Optional[Path] = None) -> Tuple[str, str]:
+    """Retorna (remote_canonico, sha256_12) do git remote origin ou ('', '')."""
+    ws = str((workspace or Path.cwd()).resolve())
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", ws, "remote", "get-url", "origin"],
+            stderr=subprocess.DEVNULL, text=True, timeout=2,
+        ).strip()
+    except Exception:
+        return "", ""
+    norm = normalize_git_remote(out)
+    return (norm, hashlib.sha256(norm.encode("utf-8")).hexdigest()[:12]) if norm else ("", "")
 
 
 def parse_frontmatter(text: str) -> Tuple[Dict[str, Any], str]:
@@ -128,6 +157,7 @@ def extract_vault_note_entries(file_path: Path, rel_path: str) -> List[Dict[str,
     tags = meta.get("tags") or []
     tags_str = " ".join(str(t) for t in tags) if isinstance(tags, list) else str(tags)
     repo_path = str(meta.get("repo_path") or "")
+    repo_remote = str(meta.get("repo_remote") or "")
     entries: List[Dict[str, Any]] = []
 
     obs_map = {"pattern": "lesson", "gotcha": "dead_end", "decision": "decision", "preference": "decision"}
@@ -146,7 +176,7 @@ def extract_vault_note_entries(file_path: Path, rel_path: str) -> List[Dict[str,
             })
 
     compact_body = " ".join(l.strip() for l in body.splitlines() if l.strip())
-    header_meta = f"tags={tags_str}" + (f" repo={repo_path}" if repo_path else "")
+    header_meta = f"tags={tags_str}" + (f" repo={repo_path}" if repo_path else "") + (f" remote={repo_remote}" if repo_remote else "")
     entries.insert(0, {
         "category": folder_cat,
         "identifier": file_path.stem,
@@ -166,6 +196,7 @@ def promote_vault_note(
     tags: Optional[List[str]] = None,
     wikilinks: Optional[List[str]] = None,
     repo_path: str = "",
+    repo_remote: str = "",
     user_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Cria ou atualiza nota estruturada no cofre respeitando `locked: true`."""
@@ -175,6 +206,9 @@ def promote_vault_note(
     target = base / folder / f"{slug.strip().replace('.md', '')}.md"
     if is_note_locked(target):
         return {"written": False, "locked": True, "file": str(target), "reason": "Nota protegida com locked: true"}
+
+    if repo_path and not repo_remote:
+        repo_remote, _ = get_repo_remote_id(Path(repo_path))
 
     target.parent.mkdir(parents=True, exist_ok=True)
     today = datetime.date.today().isoformat()
@@ -188,6 +222,8 @@ def promote_vault_note(
     ]
     if repo_path:
         fm_lines.append(f"repo_path: {repo_path}")
+    if repo_remote:
+        fm_lines.append(f"repo_remote: {repo_remote}")
     fm_lines.append("---")
 
     sections = ["\n".join(fm_lines), f"# {title or slug}", "", body.strip()]
@@ -200,9 +236,14 @@ def promote_vault_note(
     return {"written": True, "locked": False, "file": str(target)}
 
 
-def audit_vault_hygiene(user_dir: Optional[Path] = None, stale_days: int = 180) -> Dict[str, Any]:
-    """Auditoria 100% determinística do Second Brain (0 tokens): repo_path, wikilinks, stale e órfãos."""
+def audit_vault_hygiene(
+    user_dir: Optional[Path] = None,
+    stale_days: int = 180,
+    workspace: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Auditoria 100% determinística do Second Brain (0 tokens): repo_path, repo_remote, wikilinks, stale e órfãos."""
     base = get_user_memory_dir(user_dir)
+    active_remote, _ = get_repo_remote_id(workspace) if workspace else ("", "")
     files = discover_vault_markdown_files(base)
     stems: Set[str] = set()
     rel_map: Dict[Path, str] = {}
@@ -224,8 +265,10 @@ def audit_vault_hygiene(user_dir: Optional[Path] = None, stale_days: int = 180) 
         raw = f.read_text(encoding="utf-8", errors="ignore")
         meta, _ = parse_frontmatter(raw)
         rp = str(meta.get("repo_path") or "").strip()
+        rr = normalize_git_remote(str(meta.get("repo_remote") or ""))
         if rp and not Path(rp).expanduser().exists():
-            missing_repos.append(rel)
+            if not (rr and active_remote and rr == active_remote):
+                missing_repos.append(rel)
 
         lv = str(meta.get("last_verified") or "").strip()
         if not lv:

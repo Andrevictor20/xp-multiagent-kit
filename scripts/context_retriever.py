@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -33,6 +34,50 @@ FILE_KEYWORD_MAP = {
     "api": ["api-contracts", "rest", "endpoint", "openapi"],
     "deploy": ["release", "zero-downtime", "canary", "pipeline"],
 }
+
+BILINGUAL_SYNONYMS: Dict[str, List[str]] = {
+    "autenticacao": ["auth", "jwt", "token", "login", "session"],
+    "auth": ["autenticacao", "jwt", "token", "login"],
+    "segredo": ["secret", "secrets", "security", "credentials", "env"],
+    "credencial": ["secret", "credentials", "security", "token", "auth"],
+    "chave": ["key", "secret", "token", "api_key"],
+    "seguranca": ["security", "owasp", "stride", "secret", "auth"],
+    "banco": ["database", "sqlite", "sql", "migration", "postgres"],
+    "dados": ["database", "data", "sqlite", "schema"],
+    "teste": ["test", "tests", "tdd", "unittest", "assert"],
+    "testes": ["test", "tests", "tdd", "unittest"],
+    "cache": ["prefix", "kv-cache", "memoize", "ttl"],
+    "prefixo": ["prefix", "cache", "kv-cache"],
+    "memoria": ["memory", "second-brain", "obsidian", "fts5", "context"],
+    "implantacao": ["deploy", "release", "canary", "rollback"],
+    "trabalho": ["worktree", "branch", "git"],
+    "remoto": ["remote", "origin", "repo_remote", "git"],
+    "erro": ["error", "failure", "dead_end", "dead-end", "bug"],
+    "falha": ["failure", "error", "dead_end", "dead-end", "fallback"],
+    "gancho": ["hook", "hooks", "preinvocation", "stop"],
+}
+
+
+def _strip_accents(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def expand_query_terms(query: str) -> List[str]:
+    """Expande termos PT/EN com sinônimos de domínio preservando stdlib-only."""
+    norm = _strip_accents(query.lower())
+    raw_tokens = [t for t in re.split(r"[^a-z0-9_\-]+", norm) if len(t) >= 3]
+    expanded: List[str] = []
+    seen: Set[str] = set()
+    for tok in raw_tokens:
+        if tok not in seen:
+            expanded.append(tok)
+            seen.add(tok)
+        for syn in BILINGUAL_SYNONYMS.get(tok, ()):
+            if syn not in seen:
+                expanded.append(syn)
+                seen.add(syn)
+    return expanded
 
 
 def derive_keywords_from_files(files: List[str]) -> List[str]:
@@ -78,6 +123,10 @@ def get_jit_context(
     search_queries: List[str] = []
     if query.strip():
         search_queries.append(query.strip())
+        expanded = expand_query_terms(query)
+        extra_terms = [t for t in expanded if t not in query.lower()]
+        if extra_terms:
+            search_queries.extend(extra_terms[:4])
 
     file_keywords = derive_keywords_from_files(touched_files)
     if file_keywords:
@@ -85,6 +134,13 @@ def get_jit_context(
 
     if not search_queries:
         search_queries.append("regra política lição")
+
+    active_remote = ""
+    try:
+        from scripts.memory_store import get_repo_remote_id
+        active_remote, _ = get_repo_remote_id(workspace)
+    except Exception:
+        active_remote = ""
 
     seen_identifiers: Set[str] = set()
     raw_results: List[Dict[str, Any]] = []
@@ -108,6 +164,8 @@ def get_jit_context(
             score -= 10.0
         if item.get("scope") == "repo":
             score -= 1.0
+        if active_remote and active_remote in content:
+            score -= 3.0
 
         for kw in file_keywords:
             if kw in src or kw in title:

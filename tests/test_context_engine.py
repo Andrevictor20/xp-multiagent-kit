@@ -172,6 +172,20 @@ class TestContextEngine(unittest.TestCase):
         )
         self.assertTrue(any("security" in item["source_file"] or "AUTH" in item["source_file"] for item in items))
 
+    def test_jit_context_expands_bilingual_pt_en_synonyms(self):
+        """Busca em português sem palavras-chave em inglês deve encontrar notas via sinônimos."""
+        from scripts.context_retriever import expand_query_terms, get_jit_context
+
+        expanded = expand_query_terms("segredo credencial chave")
+        self.assertTrue(any(term in expanded for term in ("secret", "security", "credentials")))
+
+        items = get_jit_context(
+            self.workspace,
+            query="segredo credencial",
+            max_items=3,
+        )
+        self.assertTrue(any("security" in item["source_file"] for item in items))
+
 
 if __name__ == "__main__":
     unittest.main()

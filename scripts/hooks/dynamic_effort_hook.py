@@ -254,15 +254,26 @@ def handle_pre_invocation(
     jit_summary = ""
     if decision.risk_level != "L0 (Trivial)" and prompt_text:
         try:
-            from scripts.context_retriever import get_jit_context, format_jit_prompt
+            from scripts.context_retriever import get_jit_context
+            from scripts.xp_contract import load_contract
+            raw_ws = payload.get("workspacePath")
+            cwd_path = Path.cwd()
+            active_ws = Path(raw_ws).resolve() if raw_ws else (cwd_path if (cwd_path / ".agents").exists() else PROJECT_ROOT)
+            contract = load_contract() or {}
+            touched = list(dict.fromkeys((git_ctx.get("changed_files") or [])[:4] + (contract.get("scope_files") or [])[:4]))
             jit_items = get_jit_context(
-                workspace=PROJECT_ROOT,
+                workspace=active_ws,
                 query=prompt_text,
+                touched_files=touched,
                 max_items=1,
                 token_budget=80,
             )
             if jit_items:
-                jit_summary = f" | jit: JIT Memory ({jit_items[0].get('title', '')})"
+                top = jit_items[0]
+                src_name = Path(str(top.get("source_file", "memory"))).name
+                title = str(top.get("title", "")).strip()[:40]
+                snippet = " ".join(str(top.get("content", "")).split())[:70]
+                jit_summary = f" | jit: JIT Memory ({title} @ {src_name}): {snippet}"
         except Exception:
             pass
 

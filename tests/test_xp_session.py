@@ -67,6 +67,38 @@ class TestXpSession(unittest.TestCase):
         self.assertNotIn("antes do `xp gate check`", agents_txt)
         self.assertIn("Prefix Cache", agents_txt)
 
+    def test_stop_hook_and_capture_candidates_deduplicates_without_mutating_hot_memory(self) -> None:
+        import os
+        from unittest.mock import patch
+        from scripts.memory_capture import capture_session_candidates, handle_stop_hook
+        from scripts.xp_contract import add_never, init_contract, record_dead_end
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            mem = ws / ".agents" / "memory" / "PROJECT_MEMORY.md"
+            mem.parent.mkdir(parents=True)
+            original_mem = "# Project Memory\n\n## 4. LIÇÕES\n- `never` usar sleep em testes.\n\n## 5. DEAD-ENDS\n"
+            mem.write_text(original_mem, encoding="utf-8")
+            rt = ws / ".agents" / "runtime"
+            with patch.dict(os.environ, {"KIT_RUNTIME_DIR": str(rt)}):
+                init_contract(risk="L2", goal="Capturar candidatos", known={"db": "Usar SQLite WAL"})
+                record_dead_end("sig_cache", "Prefixo quebrou ao editar memoria no meio do turno")
+                add_never("usar sleep em testes")  # já presente em PROJECT_MEMORY.md -> deduplicar
+                add_never("validar tamanho do payload no hook")
+
+                res = capture_session_candidates(workspace=ws)
+                self.assertGreaterEqual(res["count"], 2)
+                cats = {c["category"] for c in res["candidates"]}
+                self.assertIn("dead_end", cats)
+                self.assertIn("never", cats)
+                self.assertIn("decision", cats)
+                self.assertFalse(any("usar sleep em testes" in c["text"] for c in res["candidates"]))
+                self.assertTrue((rt / "memory_candidates.json").is_file())
+                self.assertEqual(mem.read_text(encoding="utf-8"), original_mem)
+
+                stop_out = handle_stop_hook({"transcriptPath": ""}, workspace=ws)
+                self.assertIsInstance(stop_out, dict)
+
 
 if __name__ == "__main__":
     unittest.main()

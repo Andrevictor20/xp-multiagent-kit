@@ -189,6 +189,8 @@ class TestDynamicEffortHook(unittest.TestCase):
         self.assertIn("injectSteps", res)
         msg = res["injectSteps"][0]["ephemeralMessage"]
         self.assertIn("JIT Memory", msg)
+        self.assertIn("@", msg)
+        self.assertLessEqual(len(msg.encode("utf-8")), 400)
 
 
 if __name__ == "__main__":
