@@ -72,7 +72,8 @@ class TestXpCLI(unittest.TestCase):
 
     def test_agents_md_defines_l0_express_route_and_lean_output(self):
         txt = Path("AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("Rota Expressa", txt)
+        self.assertIn("Rota Expressa `L0`/`L1` simples", txt)
+        self.assertIn("pula `xp contract`, `xp gate`", txt)
         self.assertIn("xp start", txt)
         self.assertIn("300 linhas", txt)
 

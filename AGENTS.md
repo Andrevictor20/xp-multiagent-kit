@@ -3,8 +3,8 @@
 > **Idioma:** Todas as respostas, planos e explicações ao usuário DEVEM ser em Português (PT-BR).
 
 ## 1. CONTRATO
-Separar O QUÊ do COMO. **Rota Expressa `L0`:** edição pontual em 1 arquivo (≤ 30 linhas), sem alteração de API pública, banco, segurança ou arquitetura → pula `xp contract`, `xp flow` e `xp context`; valida com teste/comando nativo filtrado (`--quiet`, `tail -n 40`).
-Em L1+, iniciar em 1 chamada: `xp start --risk L1 --goal "<meta>" --scope <arqs> --verify "<cmd>" [--query "<termo>"]` (ou `xp contract init`; `--acs AC-01` só p/ critérios numerados). Validar specs via `xp contract validate <spec>`.
+Separar O QUÊ do COMO. **Rota Expressa `L0`/`L1` simples:** 1–2 arquivos (sem API pública, banco, segurança ou arquitetura) → pula `xp contract`, `xp gate`, `xp flow` e `xp context` (hooks ativos); valida com teste nativo (`--quiet`, `tail -n 40`).
+Em `L2`/`L3` (ou spec/ACs), iniciar em 1 chamada: `xp start --risk L2 --goal "<meta>" --scope <arqs> --verify "<cmd>" [--query "<termo>"]` (ou `xp contract init`; `--acs AC-01` só p/ critérios numerados). Validar specs via `xp contract validate <spec>`.
 
 ## 2. CONTEXTO
 Contexto base fixo ≤ 8 KB.
@@ -20,7 +20,8 @@ Estado transiente em `.agents/runtime/` (`run.json`, `events.jsonl`, `flow_state
 Governança declarativa em `.agents/policy.yaml` (`auto` | `review` | `human`). Ações destrutivas e arquivos protegidos exigem `xp approve`.
 
 ## 6. VERIFICAÇÃO
-Fluxo L1+ (sem turno extra): no turno do teste RED, rodar `xp contract init ...` em paralelo com a criação/edição do teste → `xp gate record -- <teste>` (RED) → editar código → `xp gate record -- <teste> && xp gate check` (**ao obter `GATE PASS`, encerrar sem editar nada depois**). Em L2/L3, aplicar EGM (`xp conformance`). Em `--acs AC-01`, citar `AC-01` ou `test_ac_01_` em `tests/`.
+Em `L0`/`L1` simples: TDD direto com teste nativo (`exit_code: 0`), sem gate.
+Em `L2`/`L3`: no turno RED, rodar `xp contract init ...` em paralelo com o teste → `xp gate record -- <teste>` (RED) → código → `xp gate record -- <teste> && xp gate check` (**ao obter `GATE PASS`, encerrar**) + EGM (`xp conformance`). Em `--acs AC-01`, citar `AC-01` ou `test_ac_01_` em `tests/`.
 **Zero Correção Cosmética:** Nunca declarar correção sem rodar teste nativo (`exit_code: 0`); todo bug exige teste de regressão.
 
 ## 7. RECUPERAÇÃO
