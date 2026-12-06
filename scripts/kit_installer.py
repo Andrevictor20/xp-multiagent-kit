@@ -35,9 +35,7 @@ from scripts.host_adapters import (
 )
 from scripts.kit_constants import KIT_VERSION
 from scripts.mcp_installers import (
-    AletheInstaller,
-    McpConfigurator,
-    RtkInstaller,
+    AletheInstaller, McpConfigurator, ModernWebGuidanceInstaller, RtkInstaller,
 )
 from scripts.windows_support import (
     SHIM_COMMANDS,
@@ -287,8 +285,10 @@ class GlobalInstaller:
                 except Exception:
                     pass
         McpConfigurator(home_dir=self.home_dir).configure_all()
-        for inst_cls in (RtkInstaller, AletheInstaller):
-            inst_cls(kit_dir=self.kit_dir, home_dir=self.home_dir).install()
+        for inst_cls in (RtkInstaller, AletheInstaller, ModernWebGuidanceInstaller):
+            res_aux = inst_cls(kit_dir=self.kit_dir, home_dir=self.home_dir).install()
+            if inst_cls is ModernWebGuidanceInstaller and res_aux.get("installed"):
+                actions.append(res_aux.get("message", "Plugin modern-web-guidance sincronizado"))
         adapters = HostAdapters(kit_dir=self.kit_dir, home_dir=self.home_dir)
         actions.extend(adapters.install_global_hosts(resolved_targets, dry_run=dry_run))
 

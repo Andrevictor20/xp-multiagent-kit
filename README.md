@@ -65,7 +65,7 @@ Projetos-dev/ (Obsidian vault, auto-detected or XP_USER_MEMORY_DIR; fallback ~/.
 
 ## 3. Low-Token Architecture & Guardrails (v4.1)
 
-- **On-Demand MCP Profiles (`xp mcp`):** Preserves all server configs in `~/.gemini/config/mcp_catalog.json` and defaults to `minimal` (**0 active global MCPs**, keeping only lightweight CLI plugins like `rtk`). Switch profiles in < 50 ms (`minimal`, `web`, `chrome`, `mobile`, `all`) or auto-detect with `xp mcp auto [--apply]`.
+- **On-Demand MCP Profiles (`xp mcp`):** Preserves all server configs in `~/.gemini/config/mcp_catalog.json` and defaults to `minimal` (**0 active global MCPs**, keeping only lightweight CLI plugins like `rtk` and `modern-web-guidance`). Switch profiles in < 50 ms (`minimal`, `web`, `chrome`, `mobile`, `all`) or auto-detect with `xp mcp auto [--apply]`.
 - **Lean Skill Profiles (`xp skills-profile`):** Defaults to `core` (7 universal entries: `tdd-safety-net`, `spec-pyramid`, `code-hygiene-review`, `coderabbit-review`, `project-memory`, `git-worktree-workspace`, `ci-auto-heal`) + `auto` stack detection (`package.json`, `pyproject.toml`, `go.mod`, `app.json`, `Dockerfile`).
 - **Express Route `L0` & `xp start`:** Single-file edits (≤ 30 lines, no public API/DB/security/architecture changes) bypass `xp contract`/`xp flow`/`xp context` and validate directly with filtered native commands. `L1+` tasks bootstrap contract, workflow state, and bounded JIT context (≤ 350 tokens) in **1 tool call** via `xp start`.
 - **Gemini 4 Effort Routing (`xp effort`):** Passive model/effort routing matrix (`L0` → **Gemini 4 Hydrogen** `low`; `L1` → **Hydrogen** `medium` / **Neon** `low|medium`; `L2` → **Neon** `medium|high`; `L3` → **Carbon** `high`).

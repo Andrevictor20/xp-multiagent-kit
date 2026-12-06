@@ -360,10 +360,12 @@ class TestDocumentosDevMigrationSupport(unittest.TestCase):
             with patch("scripts.kit_installer.McpConfigurator.configure_all", return_value={"ok": True}), \
                  patch("scripts.kit_installer.RtkInstaller.install", return_value={"ok": True}), \
                  patch("scripts.kit_installer.AletheInstaller.install", return_value={"ok": True}), \
+                 patch("scripts.kit_installer.ModernWebGuidanceInstaller.install", return_value={"ok": True, "installed": True, "message": "ok"}) as mwg_mock, \
                  patch("scripts.kit_installer.HostAdapters.install_global_hosts", return_value=[]):
                 res = GlobalInstaller(kit_dir=kit_dir, home_dir=home_dir).install_global(targets="antigravity")
 
             self.assertTrue(res["ok"])
+            mwg_mock.assert_called_once()
             self.assertTrue(any("meu-app" in a for a in res["actions"]))
             self.assertEqual((proj_dir / ".agents" / "skills").resolve(), (kit_dir / ".agents" / "skills").resolve())
         finally:
@@ -376,6 +378,71 @@ class TestDocumentosDevMigrationSupport(unittest.TestCase):
 
         installer_sh = (root / "scripts" / "install-global.sh").read_text(encoding="utf-8")
         self.assertIn('rm -f "$HOOKS_SRC"', installer_sh)
+
+
+class TestModernWebGuidanceInstaller(unittest.TestCase):
+    """Testa instalacao idempotente e fallback do plugin modern-web-guidance."""
+
+    def test_already_installed_is_idempotent(self):
+        from scripts.mcp_installers import ModernWebGuidanceInstaller
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            plugin_dir = home / ".gemini" / "config" / "plugins" / "modern-web-guidance"
+            plugin_dir.mkdir(parents=True)
+            (plugin_dir / "plugin.json").write_text('{"name": "modern-web-guidance"}\n', encoding="utf-8")
+
+            with patch("scripts.mcp_installers.subprocess.run") as run_mock:
+                res = ModernWebGuidanceInstaller(home_dir=home).install()
+
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["installed"])
+            run_mock.assert_not_called()
+
+    def test_installs_from_local_source_dir(self):
+        from scripts.mcp_installers import ModernWebGuidanceInstaller
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            src = root / "mwg-src"
+            (src / "skills" / "modern-web-guidance").mkdir(parents=True)
+            (src / "plugin.json").write_text('{"name": "modern-web-guidance"}\n', encoding="utf-8")
+            (src / "skills" / "modern-web-guidance" / "SKILL.md").write_text("---\nname: modern-web-guidance\n---\n", encoding="utf-8")
+
+            installer = ModernWebGuidanceInstaller(home_dir=home)
+            res = installer.install(source_dir=src)
+
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["installed"])
+            self.assertTrue(installer.is_installed())
+
+    def test_installs_via_agy_plugin_cli(self):
+        from scripts.mcp_installers import ModernWebGuidanceInstaller
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            fake_proc = MagicMock(returncode=0, stdout="Installed", stderr="")
+            with patch("scripts.mcp_installers.shutil.which", return_value="/usr/local/bin/agy"), \
+                 patch("scripts.mcp_installers.subprocess.run", return_value=fake_proc) as run_mock:
+                res = ModernWebGuidanceInstaller(home_dir=home).install()
+
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["installed"])
+            called_args = run_mock.call_args[0][0]
+            self.assertEqual(called_args, ["/usr/local/bin/agy", "plugin", "install", ModernWebGuidanceInstaller.REPO_URL])
+
+    def test_graceful_fallback_without_agy(self):
+        from scripts.mcp_installers import ModernWebGuidanceInstaller
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with patch("scripts.mcp_installers.shutil.which", return_value=None):
+                res = ModernWebGuidanceInstaller(home_dir=home).install()
+
+            self.assertTrue(res["ok"])
+            self.assertFalse(res["installed"])
+            self.assertTrue(res["fallback"])
 
 
 if __name__ == "__main__":

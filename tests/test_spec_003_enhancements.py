@@ -94,6 +94,17 @@ class TestSpec003Enhancements(unittest.TestCase):
             self.assertTrue(hasattr(installer, "install"))
             self.assertTrue(hasattr(installer, "_run_clone_or_copy"))
 
+    def test_modern_web_guidance_installer_interface(self):
+        """ModernWebGuidanceInstaller exposes install/is_installed for GoogleChrome/modern-web-guidance."""
+        from scripts.mcp_installers import ModernWebGuidanceInstaller
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            installer = ModernWebGuidanceInstaller(home_dir=home)
+            self.assertTrue(hasattr(installer, "install"))
+            self.assertTrue(hasattr(installer, "is_installed"))
+            self.assertIn("GoogleChrome/modern-web-guidance", installer.REPO_URL)
+
     # ------------------------------------------------------------------
     # 3. Reinforced ATDD & BDD CLI (xp-spec)
     # ------------------------------------------------------------------

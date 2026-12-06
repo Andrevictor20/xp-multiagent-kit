@@ -224,3 +224,75 @@ class AletheInstaller:
         return {"ok": False, "path": None, "message": "Falha ao instalar Alethe: orchestrate.py não encontrado."}
 
 
+class ModernWebGuidanceInstaller:
+    """Installs or verifies the GoogleChrome/modern-web-guidance Antigravity plugin."""
+
+    PLUGIN_NAME = "modern-web-guidance"
+    REPO_URL = "https://github.com/GoogleChrome/modern-web-guidance"
+
+    def __init__(self, kit_dir: Optional[Path] = None, home_dir: Optional[Path] = None):
+        self.kit_dir = kit_dir or Path(__file__).resolve().parent.parent
+        self.home_dir = home_dir or Path.home()
+        self.plugins_dir = self.home_dir / ".gemini" / "config" / "plugins"
+        self.plugin_dir = self.plugins_dir / self.PLUGIN_NAME
+
+    def is_installed(self) -> bool:
+        return (self.plugin_dir / "plugin.json").is_file() or (
+            self.plugin_dir / "skills" / "modern-web-guidance" / "SKILL.md"
+        ).is_file()
+
+    def install(self, source_dir: Optional[Path] = None) -> Dict[str, Any]:
+        if self.is_installed():
+            return {
+                "ok": True,
+                "installed": True,
+                "path": str(self.plugin_dir),
+                "message": f"Modern Web Guidance plugin already installed at {self.plugin_dir}",
+            }
+
+        if source_dir and (source_dir / "plugin.json").is_file():
+            self.plugins_dir.mkdir(parents=True, exist_ok=True)
+            if self.plugin_dir.exists():
+                shutil.rmtree(self.plugin_dir)
+            shutil.copytree(source_dir, self.plugin_dir)
+            return {
+                "ok": True,
+                "installed": True,
+                "path": str(self.plugin_dir),
+                "message": f"Modern Web Guidance plugin installed from {source_dir}",
+            }
+
+        agy_cmd = shutil.which("agy")
+        if agy_cmd:
+            env = dict(os.environ, HOME=str(self.home_dir))
+            res = subprocess.run(
+                [agy_cmd, "plugin", "install", self.REPO_URL],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode == 0:
+                return {
+                    "ok": True,
+                    "installed": True,
+                    "path": str(self.plugin_dir),
+                    "message": f"Modern Web Guidance plugin installed via agy ({self.REPO_URL})",
+                }
+            return {
+                "ok": True,
+                "installed": False,
+                "fallback": True,
+                "path": None,
+                "message": f"Modern Web Guidance plugin optional: agy plugin install indisponível ({res.stderr.strip() or 'erro de rede'}).",
+            }
+
+        return {
+            "ok": True,
+            "installed": False,
+            "fallback": True,
+            "path": None,
+            "message": "Modern Web Guidance plugin optional: comando 'agy' não encontrado no PATH.",
+        }
+
+
+
