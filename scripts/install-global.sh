@@ -118,10 +118,6 @@ chmod +x "$KIT_DIR/scripts"/* "$KIT_DIR/scripts/hooks"/* "$KIT_DIR/scripts/globa
 # Limpar shims depreciados/mortos
 rm -f "$BIN_DIR"/{agy-handoff,xp-handoff,agy-resume,agy-daemon,agy-dashboard,agy-session-compact,agy-pack,xp-pack,agy-audit-config,agy-audit,agy-health,xp-health,agy-init-memory,agy-compact,xp-compact,agy-context,xp-context,agy-debt,xp-debt,agy-effort,xp-effort,agy-memory-archive,agy-memory-search,agy-repo-map,agy-skills-profile,agy-skills,agy-worktree,xp-worktree,agy-orchestrate,xp-orchestrate,agy-turn,agy-evidence,agy-conformance,agy-skill-index,agy-apply-ignore,agy-ci-heal,xp-sanitize}
 
-if [ -f "$BIN_DIR/agy" ] && [ ! -L "$BIN_DIR/agy" ]; then
-  mv "$BIN_DIR/agy" "$BIN_DIR/agy-native"
-fi
-
 ln -sf "$KIT_DIR/scripts/xp" "$BIN_DIR/xp"
 ln -sf "$KIT_DIR/scripts/xp_gate.py" "$BIN_DIR/xp-gate"
 ln -sf "$KIT_DIR/scripts/xp_contract.py" "$BIN_DIR/xp-contract"
@@ -142,10 +138,6 @@ ln -sf "$KIT_DIR/scripts/agy-run" "$BIN_DIR/xp-run"
 ln -sf "$KIT_DIR/scripts/agy-run" "$BIN_DIR/agy-run"
 ln -sf "$KIT_DIR/scripts/agy-sanitize" "$BIN_DIR/agy-sanitize"
 ln -sf "$KIT_DIR/scripts/agy-git-ops" "$BIN_DIR/agy-git-ops"
-ln -sf "$KIT_DIR/scripts/global-token-optimizer/agy-wrapper.sh" "$BIN_DIR/agy"
-ln -sf "$KIT_DIR/scripts/global-token-optimizer/agy-wrapper.sh" "$BIN_DIR/agy-fast"
-ln -sf "$KIT_DIR/scripts/global-token-optimizer/agy-wrapper.sh" "$BIN_DIR/agy-deep"
-ln -sf "$KIT_DIR/scripts/global-token-optimizer/agy-wrapper.sh" "$BIN_DIR/agy-smart"
 
 # 9. Git Hooks globais (CI Auto-Healer)
 GLOBAL_GIT_HOOKS="$HOME/.config/git/hooks"

@@ -12,6 +12,7 @@
 - **Baixo Token:** `xp mcp` (`minimal` = 0 MCPs), skills `core` (7) padrão, descrições ≤ 110 chars, Prefix Cache imutável na sessão.
 
 ## 3. PROGRESSO
+- Memory synchronized via xp memory sync
 - **2026-12-03 (v4.1 Fase 1):** `xp mcp` sob demanda (`minimal`), skills `core` + `auto`, `vito-prototype-fidelity` em pack, Prefix Cache protegido e ignores mesclados.
 - **2026-11-26 (Context & Design):** `PreInvocation` pula L0/L1; `xp gate record-visual`; `xp session handoff`; compactação `500k`.
 - **2026-11-21 (ADK & Lean v4):** Memória multi-repo, `xp_flow` v2, benchmark A/B (−3,6% tokens, 6/6) e −69 arquivos mortos.

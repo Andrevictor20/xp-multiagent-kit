@@ -6,10 +6,6 @@ set -euo pipefail
 
 ALIAS_BLOCK='
 # --- XP Multi-Agent Kit v4 Aliases ---
-alias agy="$HOME/.local/bin/agy-smart"
-alias agy-fast="agy --effort low"
-alias agy-deep="agy --effort high"
-alias agy-smart="$HOME/.local/bin/agy-smart"
 alias xp="$HOME/.local/bin/xp"
 alias xp-kit="$HOME/.local/bin/xp-kit"
 alias xp-spec="$HOME/.local/bin/xp-spec"
@@ -24,10 +20,6 @@ if [ -d "$HOME/.config/fish" ] || command -v fish >/dev/null 2>&1 || [[ "${SHELL
 if not contains "$HOME/.local/bin" $PATH
     set -gx PATH "$HOME/.local/bin" $PATH
 end
-alias agy="$HOME/.local/bin/agy-smart"
-alias agy-fast="agy --effort low"
-alias agy-deep="agy --effort high"
-alias agy-smart="$HOME/.local/bin/agy-smart"
 alias xp="$HOME/.local/bin/xp"
 alias xp-kit="$HOME/.local/bin/xp-kit"
 alias xp-spec="$HOME/.local/bin/xp-spec"
