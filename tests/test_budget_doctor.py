@@ -87,6 +87,39 @@ class TestBudgetDoctorAndBootCost(unittest.TestCase):
         self.assertEqual(res["active_mcps"], 0)
         self.assertLess(res["estimated_boot_tokens"], 5000)
 
+    def test_ac_01_audit_budget_counts_plugin_workspace_and_user_skills(self) -> None:
+        """AC-01: budget_doctor deve contabilizar skills de plugins, workspace e ~/.agents/skills."""
+        from scripts.budget_doctor import audit_budget, format_budget_report
+
+        # Plugin pesado com 12 skills longas
+        plugin_skills = self.home / ".gemini" / "config" / "plugins" / "heavy-plugin" / "skills"
+        for i in range(12):
+            sdir = plugin_skills / f"plug-skill-{i:02d}"
+            sdir.mkdir(parents=True)
+            (sdir / "SKILL.md").write_text(
+                f"---\nname: plug-skill-{i:02d}\ndescription: {'D' * 400}\n---\n# Body\n",
+                encoding="utf-8",
+            )
+        # Skill no workspace (.agents/skills)
+        ws_skill = self.proj / ".agents" / "skills" / "local-skill"
+        ws_skill.mkdir(parents=True)
+        (ws_skill / "SKILL.md").write_text("---\nname: local-skill\ndescription: Local skill desc\n---\n", encoding="utf-8")
+        # Skill em ~/.agents/skills
+        usr_skill = self.home / ".agents" / "skills" / "user-skill"
+        usr_skill.mkdir(parents=True)
+        (usr_skill / "SKILL.md").write_text("---\nname: user-skill\ndescription: User skill desc\n---\n", encoding="utf-8")
+
+        rep = audit_budget(self.proj, home_dir=self.home)
+        self.assertEqual(rep["plugin_skills_count"], 12)
+        self.assertEqual(rep["workspace_skills_count"], 1)
+        self.assertEqual(rep["user_skills_count"], 1)
+        self.assertEqual(rep["total_skills_count"], 14)
+        self.assertGreater(rep["plugin_skills_tokens"], 1000)
+        self.assertGreater(rep["estimated_boot_tokens"], rep["rules_total_tokens"] + rep["skills_frontmatter_tokens"] + 1000)
+        self.assertTrue(any("plugin" in w.lower() or "skills" in w.lower() for w in rep["warnings"]))
+        rendered = format_budget_report(rep)
+        self.assertIn("heavy-plugin", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

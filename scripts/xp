@@ -6,6 +6,9 @@ compact, repo-map, skills-profile, run.
 """
 from __future__ import annotations
 
+import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -17,7 +20,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from scripts.hooks.pre_tool_guard import record_approval
+from scripts.hooks.pre_tool_guard import get_runtime_dir, record_approval
 
 DIRECT_PY_MAP: Dict[str, str] = {
     "contract": "xp_contract.py",
@@ -84,9 +87,84 @@ def _handle_start(rest: List[str]) -> int:
     return 0
 
 
+def _handle_pack(rest: List[str]) -> int:
+    """Gerencia ativação real de packs em .agents/packs/ (list, enable, disable)."""
+    packs_root = ROOT_DIR / ".agents" / "packs"
+    state_file = get_runtime_dir() / "packs_enabled.json"
+    enabled: List[str] = []
+    if state_file.is_file():
+        try:
+            data = json.loads(state_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("enabled"), list):
+                enabled = [str(x) for x in data["enabled"]]
+        except Exception:
+            enabled = []
+
+    action = rest[1] if len(rest) > 1 else "list"
+    if action == "list":
+        packs = sorted(p.name for p in packs_root.iterdir() if p.is_dir()) if packs_root.is_dir() else []
+        labels = [f"{p} [ativo]" if p in enabled else p for p in packs]
+        print(f"Packs disponíveis: {', '.join(labels)}")
+        return 0
+
+    if action not in ("enable", "disable") or len(rest) < 3:
+        print("Uso: xp kit pack <list|enable|disable> [nome] [--dir <projeto>]")
+        return 1
+
+    pack_name = rest[2]
+    pack_dir = packs_root / pack_name
+    if not pack_dir.is_dir():
+        print(f"Erro: Pack '{pack_name}' não encontrado em .agents/packs/")
+        return 1
+
+    explicit_dir = None
+    if "--dir" in rest:
+        idx = rest.index("--dir")
+        if idx + 1 < len(rest):
+            explicit_dir = Path(rest[idx + 1]).expanduser().resolve()
+    target_dir = explicit_dir or Path.cwd().resolve()
+    pack_skills_dir = pack_dir / "skills"
+    should_sync_skills = pack_skills_dir.is_dir() and (explicit_dir is not None or target_dir != ROOT_DIR.resolve())
+
+    if action == "enable":
+        if pack_name not in enabled:
+            enabled.append(pack_name)
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({"enabled": sorted(enabled)}, indent=2) + "\n", encoding="utf-8")
+        if should_sync_skills:
+            dst_skills = target_dir / ".agents" / "skills"
+            dst_skills.mkdir(parents=True, exist_ok=True)
+            for skill_dir in sorted(pack_skills_dir.iterdir()):
+                if skill_dir.is_dir():
+                    dst = dst_skills / skill_dir.name
+                    if dst.is_symlink() or dst.exists():
+                        if dst.is_symlink():
+                            dst.unlink()
+                        else:
+                            continue
+                    try:
+                        dst.symlink_to(skill_dir.resolve())
+                    except OSError:
+                        shutil.copytree(skill_dir, dst)
+        print(f"Pack '{pack_name}' ativado com sucesso!")
+        return 0
+
+    enabled = [p for p in enabled if p != pack_name]
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    state_file.write_text(json.dumps({"enabled": sorted(enabled)}, indent=2) + "\n", encoding="utf-8")
+    if should_sync_skills:
+        dst_skills = target_dir / ".agents" / "skills"
+        for skill_dir in sorted(pack_skills_dir.iterdir()):
+            dst = dst_skills / skill_dir.name
+            if dst.is_symlink() and dst.resolve() == skill_dir.resolve():
+                dst.unlink()
+    print(f"Pack '{pack_name}' desativado com sucesso!")
+    return 0
+
+
 def main() -> int:
     if len(sys.argv) < 2:
-        cmds = "|".join(["start", "contract", "gate", "flow", "evolve", "kit", "memory", "context", "policy", "approve", "session", "conformance", "debt", "worktree", "effort", "compact", "mcp", "skills-profile", "run"])
+        cmds = "|".join(["start", "contract", "gate", "flow", "evolve", "kit", "memory", "context", "policy", "approve", "session", "conformance", "debt", "worktree", "effort", "compact", "sanitize", "mcp", "skills-profile", "run"])
         print(f"Uso: xp <{cmds}> [opções]")
         return 1
 
@@ -117,18 +195,7 @@ def main() -> int:
         if rest and rest[0] == "components":
             return _run_py("kit_lint.py", ["components"] + rest[1:])
         if rest and rest[0] == "pack":
-            packs_root = ROOT_DIR / ".agents" / "packs"
-            if len(rest) > 2 and rest[1] == "enable":
-                pack_name = rest[2]
-                if (packs_root / pack_name).is_dir():
-                    print(f"Pack '{pack_name}' ativado com sucesso!")
-                    return 0
-                print(f"Erro: Pack '{pack_name}' não encontrado em .agents/packs/")
-                return 1
-            if len(rest) > 1 and rest[1] == "list":
-                packs = sorted(p.name for p in packs_root.iterdir() if p.is_dir()) if packs_root.is_dir() else []
-                print(f"Packs disponíveis: {', '.join(packs)}")
-                return 0
+            return _handle_pack(rest)
         if rest and rest[0] in ("doctor", "lint"):
             return _run_py("kit_lint.py", rest[1:])
         return _run_py("kit_installer.py", rest)
@@ -142,6 +209,11 @@ def main() -> int:
         if rest and rest[0] in ("promote", "consolidate", "hygiene"):
             return _run_py("memory_store.py", rest)
         return _run_py("memory_archiver.py", rest)
+
+    if subcmd == "sanitize":
+        sanitize_script = SCRIPTS_DIR / "agy-sanitize"
+        env = dict(os.environ, XP_QUIET_DEPRECATION="1")
+        return subprocess.run([sys.executable, str(sanitize_script)] + rest, env=env).returncode
 
     if subcmd == "run":
         run_script = SCRIPTS_DIR / "agy-run"

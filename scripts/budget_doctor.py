@@ -55,6 +55,13 @@ def _frontmatter_bytes(skill_md: Path) -> int:
     return len(m.group(0).encode("utf-8")) if m else min(len(txt.encode("utf-8")), 256)
 
 
+def _scan_skills_dir(skills_dir: Path) -> tuple[int, int]:
+    if not skills_dir.is_dir():
+        return 0, 0
+    files = sorted(skills_dir.glob("*/SKILL.md"))
+    return len(files), sum(_frontmatter_bytes(sf) for sf in files)
+
+
 def audit_budget(project_dir: Optional[Path] = None, home_dir: Optional[Path] = None) -> Dict[str, Any]:
     proj = (project_dir or Path.cwd()).resolve()
     home = (home_dir or Path.home()).expanduser().resolve()
@@ -89,19 +96,43 @@ def audit_budget(project_dir: Optional[Path] = None, home_dir: Optional[Path] = 
     if rules_total_bytes > BASE_CONTEXT_MAX_BYTES:
         errors.append(f"Orçamento de regras+memória excedido: {rules_total_bytes} B > {BASE_CONTEXT_MAX_BYTES} B (teto 8.000 B).")
 
-    # 2. Skills ativas no global
-    skills_dir = cfg_dir / "skills"
-    skill_files = sorted(skills_dir.glob("*/SKILL.md")) if skills_dir.is_dir() else []
-    skills_count = len(skill_files)
-    skills_fm_bytes = sum(_frontmatter_bytes(sf) for sf in skill_files)
+    # 2. Skills ativas em todos os escopos (global, workspace, ~/.agents/skills e plugins)
+    skills_count, skills_fm_bytes = _scan_skills_dir(cfg_dir / "skills")
     skills_fm_tokens = _est_tokens(skills_fm_bytes)
     if skills_count > MAX_RECOMMENDED_SKILLS:
         warnings.append(f"Catálogo global com {skills_count} skills ativas (recomendado <= {MAX_RECOMMENDED_SKILLS}; use `xp skills-profile apply core`).")
 
-    # 3. MCPs e Plugins ativos
+    ws_skills_count, ws_skills_bytes = _scan_skills_dir(proj / ".agents" / "skills")
+    ws_skills_tokens = _est_tokens(ws_skills_bytes)
+
+    usr_skills_count, usr_skills_bytes = _scan_skills_dir(home / ".agents" / "skills")
+    usr_skills_tokens = _est_tokens(usr_skills_bytes)
+
+    # 3. MCPs e Plugins ativos (incluindo skills injetadas por plugins)
     active_mcps = sorted(set(_read_mcp_servers(cfg_dir / "mcp_config.json")) | set(_read_mcp_servers(home / ".gemini" / "mcp_config.json")))
     plugins_dir = cfg_dir / "plugins"
     active_plugins = sorted(p.name for p in plugins_dir.iterdir() if (p.is_dir() or p.is_symlink()) and not p.name.startswith(".")) if plugins_dir.is_dir() else []
+
+    plugin_skills_count = 0
+    plugin_skills_bytes = 0
+    plugin_skills_breakdown: Dict[str, Dict[str, int]] = {}
+    for pname in active_plugins:
+        pc, pb = _scan_skills_dir(plugins_dir / pname / "skills")
+        if pc > 0:
+            plugin_skills_count += pc
+            plugin_skills_bytes += pb
+            plugin_skills_breakdown[pname] = {"count": pc, "bytes": pb, "tokens": _est_tokens(pb)}
+    plugin_skills_tokens = _est_tokens(plugin_skills_bytes)
+
+    total_skills_count = skills_count + ws_skills_count + usr_skills_count + plugin_skills_count
+    total_skills_bytes = skills_fm_bytes + ws_skills_bytes + usr_skills_bytes + plugin_skills_bytes
+    total_skills_tokens = skills_fm_tokens + ws_skills_tokens + usr_skills_tokens + plugin_skills_tokens
+
+    if plugin_skills_count > 10:
+        top_plugs = ", ".join(f"{k} ({v['count']} skills / ~{v['tokens']} tok)" for k, v in sorted(plugin_skills_breakdown.items()))
+        warnings.append(f"Plugins injetando {plugin_skills_count} skills no boot (~{plugin_skills_tokens} tokens): {top_plugs}.")
+    if ws_skills_count > MAX_RECOMMENDED_SKILLS:
+        warnings.append(f"Workspace .agents/skills/ expõe {ws_skills_count} skills (~{ws_skills_tokens} tokens de frontmatter).")
 
     if "playwright" in active_mcps and "chrome-devtools" in active_mcps:
         warnings.append("Sobreposição MCP: 'playwright' e 'chrome-devtools' ativos simultaneamente.")
@@ -123,7 +154,7 @@ def audit_budget(project_dir: Optional[Path] = None, home_dir: Optional[Path] = 
             warnings.append(f"Cobertura incompleta em {ign_name}: faltam {', '.join(missing[:4])}")
 
     mcp_est_tokens = len(active_mcps) * ESTIMATED_TOKENS_PER_MCP
-    estimated_boot_tokens = rules_total_tokens + skills_fm_tokens + mcp_est_tokens
+    estimated_boot_tokens = rules_total_tokens + total_skills_tokens + mcp_est_tokens
 
     return {
         "ok": len(errors) == 0,
@@ -134,6 +165,19 @@ def audit_budget(project_dir: Optional[Path] = None, home_dir: Optional[Path] = 
         "skills_count": skills_count,
         "skills_frontmatter_bytes": skills_fm_bytes,
         "skills_frontmatter_tokens": skills_fm_tokens,
+        "workspace_skills_count": ws_skills_count,
+        "workspace_skills_bytes": ws_skills_bytes,
+        "workspace_skills_tokens": ws_skills_tokens,
+        "user_skills_count": usr_skills_count,
+        "user_skills_bytes": usr_skills_bytes,
+        "user_skills_tokens": usr_skills_tokens,
+        "plugin_skills_count": plugin_skills_count,
+        "plugin_skills_bytes": plugin_skills_bytes,
+        "plugin_skills_tokens": plugin_skills_tokens,
+        "plugin_skills_breakdown": plugin_skills_breakdown,
+        "total_skills_count": total_skills_count,
+        "total_skills_bytes": total_skills_bytes,
+        "total_skills_tokens": total_skills_tokens,
         "active_mcps": active_mcps,
         "active_plugins": active_plugins,
         "mcp_estimated_tokens": mcp_est_tokens,
@@ -159,12 +203,23 @@ def format_budget_report(rep: Dict[str, Any]) -> str:
     lines.append("-" * 74)
     lines.append(f"{'Subtotal Regras + Memória (teto 8.000 B)':<42} | {rep['rules_total_bytes']:>8} | {rep['rules_total_tokens']:>8} | {'OK' if rep['rules_total_bytes'] <= BASE_CONTEXT_MAX_BYTES else 'FAIL'}")
     lines.append(f"{'Skills globais ativas (' + str(rep['skills_count']) + ') frontmatters':<42} | {rep['skills_frontmatter_bytes']:>8} | {rep['skills_frontmatter_tokens']:>8} | {'OK' if rep['skills_count'] <= MAX_RECOMMENDED_SKILLS else 'WARN'}")
+    if rep.get("workspace_skills_count"):
+        ws_st = "OK" if rep["workspace_skills_count"] <= MAX_RECOMMENDED_SKILLS else "WARN"
+        lines.append(f"{'Skills workspace .agents/skills (' + str(rep['workspace_skills_count']) + ')':<42} | {rep['workspace_skills_bytes']:>8} | {rep['workspace_skills_tokens']:>8} | {ws_st}")
+    if rep.get("user_skills_count"):
+        lines.append(f"{'Skills usuário ~/.agents/skills (' + str(rep['user_skills_count']) + ')':<42} | {rep['user_skills_bytes']:>8} | {rep['user_skills_tokens']:>8} | INFO")
+    if rep.get("plugin_skills_count"):
+        pl_st = "WARN" if rep["plugin_skills_count"] > 10 else "INFO"
+        lines.append(f"{'Skills de plugins (' + str(rep['plugin_skills_count']) + ')':<42} | {rep['plugin_skills_bytes']:>8} | {rep['plugin_skills_tokens']:>8} | {pl_st}")
+        for pname, pinfo in sorted((rep.get("plugin_skills_breakdown") or {}).items()):
+            lbl = f"  └─ plugin {pname} ({pinfo['count']})"
+            lines.append(f"{lbl[:42]:<42} | {pinfo['bytes']:>8} | {pinfo['tokens']:>8} | INFO")
     mcp_label = f"MCPs ativos ({len(rep['active_mcps'])}) + plugins ({len(rep['active_plugins'])})"
     lines.append(f"{mcp_label:<42} | {'-':>8} | {rep['mcp_estimated_tokens']:>8} | {'OK' if len(rep['active_mcps']) == 0 else 'INFO'}")
     ign_ok = all(len(v) == 0 for v in rep["ignore_missing"].values())
     lines.append(f"{'Cobertura .antigravityignore/.geminiignore':<42} | {'-':>8} | {'0':>8} | {'OK' if ign_ok else 'WARN'}")
     lines.append("=" * 74)
-    lines.append(f" Estimativa total de boot (harness): ~{rep['estimated_boot_tokens']:,} tokens | Plugins: {', '.join(rep['active_plugins']) or 'nenhum'}")
+    lines.append(f" Estimativa total de boot (real): ~{rep['estimated_boot_tokens']:,} tokens | Plugins: {', '.join(rep['active_plugins']) or 'nenhum'}")
     for err in rep["errors"]:
         lines.append(f" ❌ {err}")
     for warn in rep["warnings"]:

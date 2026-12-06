@@ -257,6 +257,12 @@ def handle_pre_invocation(
             from scripts.context_retriever import get_jit_context
             from scripts.xp_contract import load_contract
             raw_ws = payload.get("workspacePath")
+            if not raw_ws:
+                ws_list = payload.get("workspacePaths")
+                if isinstance(ws_list, list) and ws_list:
+                    raw_ws = ws_list[0]
+                elif payload.get("cwd"):
+                    raw_ws = payload.get("cwd")
             cwd_path = Path.cwd()
             active_ws = Path(raw_ws).resolve() if raw_ws else (cwd_path if (cwd_path / ".agents").exists() else PROJECT_ROOT)
             contract = load_contract() or {}

@@ -24,6 +24,7 @@ USER_REAL_HOME="${USER_REAL_HOME:-$HOME}"
 ROUTER_SCRIPT=""
 for candidate in \
   "$KIT_DIR/scripts/agy_effort_router.py" \
+  ${KIT_ROOT:+"$KIT_ROOT/scripts/agy_effort_router.py"} \
   "$USER_REAL_HOME/Documentos/dev/xp-multiagent-kit/scripts/agy_effort_router.py" \
   "$USER_REAL_HOME/.local/share/xp-multiagent-kit/scripts/agy_effort_router.py" \
   "$USER_REAL_HOME/Downloads/xp-multiagent-kit/scripts/agy_effort_router.py" \

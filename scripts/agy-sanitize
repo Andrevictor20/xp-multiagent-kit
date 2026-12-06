@@ -10,6 +10,7 @@ Ordem de processamento (B4 antes do truncamento):
     2. truncamento head/tail apenas se ainda exceder o orçamento de linhas
 """
 
+import hashlib
 import importlib.util
 import os
 import subprocess
@@ -17,7 +18,7 @@ import sys
 from pathlib import Path
 
 if os.environ.get("XP_QUIET_DEPRECATION") != "1":
-    sys.stderr.write("⚠️ [DEPRECAÇÃO] 'agy-sanitize' está depreciado no v4. Use 'xp' em seu lugar.\n")
+    sys.stderr.write("⚠️ [DEPRECAÇÃO] 'agy-sanitize' está depreciado no v4. Use 'xp sanitize' em seu lugar.\n")
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -26,7 +27,9 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from kit_constants import (
     SANITIZE_HEAD_LINES,
     SANITIZE_TAIL_LINES,
+    TOOL_OUTPUT_MAX_CHARS,
     TOOL_OUTPUT_MAX_LINES,
+    runtime_dir,
 )
 
 _guard_path = _SCRIPTS_DIR / "hooks" / "tool-size-guard.py"
@@ -36,7 +39,20 @@ _spec.loader.exec_module(_tsg)
 clean_output, noise_stats = _tsg.clean_output, _tsg.noise_stats
 
 
-def sanitize_lines(lines, max_lines, head_count, tail_count):
+def _spill_to_disk(raw_text: str) -> str:
+    """Salva saída bruta truncada em disco (spill-to-disk) e retorna o caminho."""
+    try:
+        base = Path(os.environ["KIT_SCRATCH_DIR"]) if os.environ.get("KIT_SCRATCH_DIR") else (runtime_dir() / "scratch")
+        base.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(raw_text.encode("utf-8", errors="ignore")).hexdigest()[:12]
+        out_file = base / f"sanitize_{digest}.log"
+        out_file.write_text(raw_text, encoding="utf-8")
+        return str(out_file)
+    except Exception:
+        return ""
+
+
+def sanitize_lines(lines, max_lines, head_count, tail_count, backup_path: str = ""):
     total = len(lines)
     if total <= max_lines:
         return lines
@@ -49,8 +65,42 @@ def sanitize_lines(lines, max_lines, head_count, tail_count):
     if omitted <= 0:
         return lines
 
-    marker = f"\n[... {omitted} linhas omitidas pelo agy-sanitize para poupar tokens ...]\n"
+    saved_hint = f" | Saída completa salva em: {backup_path}" if backup_path else ""
+    marker = f"\n[... {omitted} linhas omitidas pelo agy-sanitize para poupar tokens{saved_hint} ...]\n"
     return lines[:head_count] + [marker] + lines[-tail_count:]
+
+
+def sanitize_text(cleaned: str, max_lines: int, head_count: int, tail_count: int, max_chars: int, raw_text: str = "") -> str:
+    """Aplica corte por linhas E por caracteres, fazendo spill-to-disk quando truncado."""
+    lines = cleaned.splitlines(keepends=True)
+    exceeds_lines = len(lines) > max_lines
+    exceeds_chars = len(cleaned) > max_chars
+
+    if not exceeds_lines and not exceeds_chars:
+        return cleaned
+
+    backup_path = _spill_to_disk(raw_text if raw_text else cleaned)
+
+    if exceeds_lines:
+        sliced = sanitize_lines(lines, max_lines, head_count, tail_count, backup_path=backup_path)
+        rendered = "".join(line if line.endswith("\n") else line + "\n" for line in sliced)
+        if len(rendered) <= max_chars + 400:
+            return rendered
+        # Se linhas individuais mantidas ainda excedem muito o limite de chars, aplica corte por chars
+        cleaned_for_chars = rendered
+    else:
+        cleaned_for_chars = cleaned
+
+    head_chars = max(200, min(max_chars // 2, len(cleaned_for_chars) // 2))
+    tail_chars = max(200, min(max_chars // 3, len(cleaned_for_chars) - head_chars - 1))
+    omitted_chars = max(0, len(cleaned_for_chars) - head_chars - tail_chars)
+    saved_hint = f" | Saída completa salva em: {backup_path}" if backup_path else ""
+    marker = (
+        f"\n[... {omitted_chars} chars omitidos (linhas omitidas pelo agy-sanitize){saved_hint} ...]\n"
+    )
+    return cleaned_for_chars[:head_chars] + marker + cleaned_for_chars[-tail_chars:] + (
+        "" if cleaned_for_chars.endswith("\n") else "\n"
+    )
 
 
 def report_noise(stats, stream):
@@ -63,6 +113,7 @@ def report_noise(stats, stream):
 
 def main():
     max_lines = int(os.environ.get("AGY_MAX_LINES", TOOL_OUTPUT_MAX_LINES))
+    max_chars = int(os.environ.get("AGY_MAX_CHARS", TOOL_OUTPUT_MAX_CHARS))
     head_count = int(os.environ.get("AGY_HEAD_LINES", SANITIZE_HEAD_LINES))
     tail_count = int(os.environ.get("AGY_TAIL_LINES", SANITIZE_TAIL_LINES))
 
@@ -100,13 +151,12 @@ def main():
     cleaned = clean_output(raw_text)
     report_noise(noise_stats(raw_text), sys.stderr)
 
-    sanitized = sanitize_lines(
-        cleaned.splitlines(keepends=True), max_lines, head_count, tail_count
+    result_text = sanitize_text(
+        cleaned, max_lines, head_count, tail_count, max_chars, raw_text=raw_text
     )
-    for line in sanitized:
-        sys.stdout.write(line)
-        if not line.endswith("\n"):
-            sys.stdout.write("\n")
+    sys.stdout.write(result_text)
+    if result_text and not result_text.endswith("\n"):
+        sys.stdout.write("\n")
     sys.stdout.flush()
 
     sys.exit(exit_code)

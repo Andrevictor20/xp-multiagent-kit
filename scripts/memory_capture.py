@@ -85,6 +85,12 @@ def handle_stop_hook(payload: Dict[str, Any], workspace: Optional[Path] = None) 
     try:
         tpath = str(payload.get("transcriptPath") or "")
         raw_ws = payload.get("workspacePath")
+        if not raw_ws:
+            ws_list = payload.get("workspacePaths")
+            if isinstance(ws_list, list) and ws_list:
+                raw_ws = ws_list[0]
+            elif payload.get("cwd"):
+                raw_ws = payload.get("cwd")
         ws = Path(raw_ws).resolve() if raw_ws else workspace
         capture_session_candidates(workspace=ws, transcript_path=tpath)
     except Exception:

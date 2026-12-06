@@ -103,6 +103,44 @@ class TestPreToolGuard(unittest.TestCase):
         )
         self.assertTrue(ok)
 
+    def test_ac_01_cli_subprocess_blocks_antigravity_toolcall_payloads(self):
+        """AC-01: pre_tool_guard.py deve ler toolCall.{name,args} do Antigravity CLI."""
+        import subprocess
+        import sys
+
+        script = Path(__file__).resolve().parent.parent / "scripts" / "hooks" / "pre_tool_guard.py"
+        env = dict(os.environ, KIT_RUNTIME_DIR=self.test_dir)
+
+        cases = [
+            {
+                "toolCall": {
+                    "id": "toolu_01",
+                    "name": "run_command",
+                    "args": {"CommandLine": "rm -rf /tmp/fake_prod"},
+                },
+                "stepIdx": 1,
+            },
+            {
+                "toolCall": {
+                    "id": "toolu_02",
+                    "name": "edit_file",
+                    "args": {"Path": "/repo/.agents/policy.yaml"},
+                },
+                "stepIdx": 2,
+            },
+        ]
+        for payload in cases:
+            proc = subprocess.run(
+                [sys.executable, str(script)],
+                input=json.dumps(payload),
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            res = json.loads(proc.stdout)
+            self.assertEqual(res.get("decision"), "deny", f"Expected deny for {payload}, got {res}")
+
 
 if __name__ == "__main__":
     unittest.main()

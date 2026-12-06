@@ -299,8 +299,12 @@ def main() -> int:
         raw_input = sys.stdin.read() if not sys.stdin.isatty() else ""
         if raw_input.strip():
             payload = json.loads(raw_input)
-            tool_name = payload.get("tool_name") or payload.get("tool") or ""
-            tool_args = payload.get("tool_args") or payload.get("parameters") or payload.get("args") or {}
+            tool_call = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+            tool_name = tool_call.get("name") or payload.get("tool_name") or payload.get("tool") or ""
+            raw_args = tool_call.get("args")
+            if not isinstance(raw_args, dict):
+                raw_args = payload.get("tool_args") or payload.get("parameters") or payload.get("args") or {}
+            tool_args = raw_args if isinstance(raw_args, dict) else {}
             cmd = str(tool_args.get("CommandLine", "") or tool_args.get("command", "") or "")
 
             # Decisão 14 do SPEC-006: xp approve exige stdin interativo (isatty verdadeiro).

@@ -112,6 +112,43 @@ class TestAgySanitize(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         self.assertNotIn("DEPRECAÇÃO", proc.stderr)
 
+    def test_ac_03_single_line_char_truncation_and_spill_to_disk(self):
+        """AC-03: saída de 1 linha gigante (>2500 chars) é truncada e salva em disco."""
+        import tempfile
+
+        huge_single_line = '{"payload":"' + ("A" * 6000) + '"}\n'
+        with tempfile.TemporaryDirectory() as scratch:
+            env = dict(os.environ, XP_QUIET_DEPRECATION="1", KIT_SCRATCH_DIR=scratch)
+            proc = subprocess.run(
+                [str(SANITIZE_BIN)],
+                input=huge_single_line,
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertLess(len(proc.stdout), 3500)
+            self.assertIn("omitidas", proc.stdout.lower())
+            self.assertIn(scratch, proc.stdout)
+            saved_files = list(Path(scratch).glob("sanitize_*.log"))
+            self.assertEqual(len(saved_files), 1)
+            self.assertEqual(saved_files[0].read_text(encoding="utf-8"), huge_single_line)
+
+    def test_ac_03_xp_sanitize_subcommand_runs_quietly(self):
+        """AC-03: subcomando canônico `xp sanitize` roda sem aviso de depreciação."""
+        import sys
+
+        xp_bin = REPO_ROOT / "scripts" / "xp"
+        proc = subprocess.run(
+            [sys.executable, str(xp_bin), "sanitize"],
+            input="hello xp sanitize\n",
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("hello xp sanitize", proc.stdout)
+        self.assertNotIn("DEPRECAÇÃO", proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

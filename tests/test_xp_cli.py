@@ -76,6 +76,38 @@ class TestXpCLI(unittest.TestCase):
         self.assertIn("xp start", txt)
         self.assertIn("300 linhas", txt)
 
+    def test_ac_03_kit_pack_enable_and_disable_links_skills_and_persists_state(self):
+        """AC-03: xp kit pack enable/disable deve persistir estado e vincular skills do pack no destino."""
+        target = Path(self.test_dir) / "sample_proj"
+        target.mkdir(parents=True)
+
+        res_en = subprocess.run(
+            [sys.executable, "scripts/xp", "kit", "pack", "enable", "vito", "--dir", str(target)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res_en.returncode, 0, res_en.stderr + res_en.stdout)
+        self.assertIn("Pack 'vito' ativado", res_en.stdout)
+        linked_skill = target / ".agents" / "skills" / "vito-prototype-fidelity"
+        self.assertTrue(linked_skill.exists(), "Pack skill should be linked into target project")
+        state_file = Path(self.test_dir) / "packs_enabled.json"
+        self.assertTrue(state_file.is_file())
+
+        res_dis = subprocess.run(
+            [sys.executable, "scripts/xp", "kit", "pack", "disable", "vito", "--dir", str(target)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res_dis.returncode, 0, res_dis.stderr + res_dis.stdout)
+        self.assertFalse(linked_skill.exists(), "Pack skill link should be removed on disable")
+
+    def test_ac_04_agy_wrapper_prioritizes_kit_root_and_dynamic_date_in_installer(self):
+        """AC-04: agy-wrapper.sh prioriza KIT_ROOT e kit_installer não usa data fixa 2026-10-16."""
+        wrapper = Path("scripts/global-token-optimizer/agy-wrapper.sh").read_text(encoding="utf-8")
+        self.assertIn("KIT_ROOT", wrapper)
+        installer = Path("scripts/kit_installer.py").read_text(encoding="utf-8")
+        self.assertNotIn('"2026-10-16"', installer)
+
 
 if __name__ == "__main__":
     unittest.main()

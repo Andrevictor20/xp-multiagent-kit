@@ -192,6 +192,31 @@ class TestDynamicEffortHook(unittest.TestCase):
         self.assertIn("@", msg)
         self.assertLessEqual(len(msg.encode("utf-8")), 400)
 
+    def test_ac_02_pre_invocation_reads_workspace_paths_list(self):
+        """AC-02: dynamic_effort_hook deve resolver workspacePaths (lista) do contrato agy."""
+        ws = self.temp_path / "custom_ws"
+        mem_dir = ws / ".agents" / "memory"
+        mem_dir.mkdir(parents=True)
+        (mem_dir / "PROJECT_MEMORY.md").write_text(
+            "# Project Memory\n\n## 2. DECISÕES\n- **ZebraTokenRule:** Usar assinatura exclusiva zebra-hmac-999.\n",
+            encoding="utf-8",
+        )
+        tfile = self.temp_path / "transcript_ws.jsonl"
+        tfile.write_text(
+            json.dumps({"step_index": 1, "type": "USER_INPUT", "content": "Implementar ZebraTokenRule na autenticacao"}) + "\n",
+            encoding="utf-8",
+        )
+        payload = {
+            "invocationNum": 1,
+            "transcriptPath": str(tfile),
+            "conversationId": "test-ws-paths-list",
+            "workspacePaths": [str(ws)],
+        }
+        res = handle_pre_invocation(payload)
+        self.assertTrue(res.get("injectSteps"))
+        msg = res["injectSteps"][0]["ephemeralMessage"]
+        self.assertIn("ZebraTokenRule", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

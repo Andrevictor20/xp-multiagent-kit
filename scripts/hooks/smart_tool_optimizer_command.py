@@ -59,6 +59,12 @@ VERBOSE_CMD_PATTERNS = [
     r"^(?:journalctl|dmesg|ps\s+aux|top\s+-b)(?:\s+|$)",
     # Network / API / GitHub CLI tools
     r"^(?:curl|wget|http|gh\s+(?:api|issue|pr|run|workflow|release))(?:\s+|$)",
+    # Script runtimes, file dumps & desktop/UI inspection
+    r"^(?:node|tsx|bun\s+run|deno\s+run)\s+(?!-v\b|--version\b)",
+    r"^npx\s+(?!-v\b|--version\b)",
+    r"^python3?\s+(?!-V\b|--version\b)",
+    r"^cat(?:\s+|$)",
+    r"^orca(?:\s+|$)",
 ]
 
 COMPILED_VERBOSE_PATTERNS = [re.compile(p, re.IGNORECASE) for p in VERBOSE_CMD_PATTERNS]

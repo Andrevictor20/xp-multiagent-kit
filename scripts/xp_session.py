@@ -6,6 +6,7 @@ Limite estrito: <= 200 linhas.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import sys
@@ -87,7 +88,7 @@ def create_handoff_contract(
         "dead_ends": active.get("tried", []),
         "next_step": next_step or active.get("next", ""),
         "visual_evidence": active.get("visual_evidence", []),
-        "timestamp": json.loads(json.dumps(str(Path(__file__).stat().st_mtime))),
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
 
 

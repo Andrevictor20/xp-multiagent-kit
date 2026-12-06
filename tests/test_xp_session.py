@@ -99,6 +99,42 @@ class TestXpSession(unittest.TestCase):
                 stop_out = handle_stop_hook({"transcriptPath": ""}, workspace=ws)
                 self.assertIsInstance(stop_out, dict)
 
+    def test_ac_02_stop_hook_reads_workspace_paths_list_and_cwd(self) -> None:
+        """AC-02: handle_stop_hook deve aceitar workspacePaths (lista) e cwd do contrato agy."""
+        import os
+        from unittest.mock import patch
+        from scripts.memory_capture import handle_stop_hook
+        from scripts.xp_contract import add_never, init_contract
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            mem = ws / ".agents" / "memory" / "PROJECT_MEMORY.md"
+            mem.parent.mkdir(parents=True)
+            mem.write_text("# Memory\n- `never` duplicar regra.\n", encoding="utf-8")
+            rt = ws / ".agents" / "runtime"
+            with patch.dict(os.environ, {"KIT_RUNTIME_DIR": str(rt)}):
+                init_contract(risk="L1", goal="Test workspacePaths")
+                add_never("duplicar regra")
+                add_never("regra nova unica")
+
+                handle_stop_hook({"workspacePaths": [str(ws)], "transcriptPath": ""})
+                cand_file = rt / "memory_candidates.json"
+                self.assertTrue(cand_file.is_file())
+                data = json.loads(cand_file.read_text(encoding="utf-8"))
+                texts = [c["text"] for c in data["candidates"]]
+                self.assertIn("regra nova unica", texts)
+                self.assertNotIn("duplicar regra", texts)
+
+    def test_ac_04_handoff_timestamp_is_current_utc_iso(self) -> None:
+        """AC-04: create_handoff_contract deve gerar timestamp UTC ISO atual (não mtime do script)."""
+        import datetime
+
+        contract = create_handoff_contract(task_id="task-ts")
+        ts = contract["timestamp"]
+        parsed = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.assertLess(abs((now - parsed).total_seconds()), 120)
+
 
 if __name__ == "__main__":
     unittest.main()

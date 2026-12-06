@@ -126,6 +126,50 @@ class TestToolSizeGuard(unittest.TestCase):
             else:
                 os.environ["KIT_RUNTIME_DIR"] = prev_rt
 
+    def test_ac_04_hooks_json_matcher_and_antigravity_post_tool_payload(self):
+        """AC-04: hooks.json restringe tool-size-guard a run_command e aceita toolCall+error."""
+        import json
+        import os
+        from scripts.evidence_recorder import load_entries
+        from scripts.xp_contract import init_contract
+
+        hooks_path = Path(__file__).resolve().parent.parent / ".agents" / "hooks.json"
+        hooks_cfg = json.loads(hooks_path.read_text(encoding="utf-8"))
+        tsg_entries = hooks_cfg["tool-size-guard"]["PostToolUse"]
+        self.assertEqual(tsg_entries[0]["matcher"], "run_command")
+
+        prev_rt = os.environ.get("KIT_RUNTIME_DIR")
+        os.environ["KIT_RUNTIME_DIR"] = str(self.scratch_dir)
+        try:
+            init_contract(risk="L1", goal="Test agy post tool", verify_cmd="python3 -m unittest discover tests")
+            agy_payload = {
+                "toolCall": {
+                    "id": "toolu_99",
+                    "name": "run_command",
+                    "args": {"CommandLine": "python3 -m unittest tests/test_parser.py"},
+                },
+                "stepIdx": 7,
+                "error": "exit status 1",
+            }
+            res = process_tool_payload(agy_payload, scratch_dir=self.scratch_dir)
+            self.assertEqual(res["tool_name"], "run_command")
+            entries = load_entries()
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0]["status"], "FAIL")
+        finally:
+            if prev_rt is None:
+                os.environ.pop("KIT_RUNTIME_DIR", None)
+            else:
+                os.environ["KIT_RUNTIME_DIR"] = prev_rt
+
+    def test_clamp_output_text_single_giant_line_never_duplicates(self):
+        """Regressão: linha única > TOOL_OUTPUT_MAX_CHARS deve ser truncada, nunca duplicada."""
+        huge_single_line = '{"data":"' + ("Z" * 20000) + '"}'
+        clamped, was_clamped = tool_size_guard.clamp_output_text(huge_single_line)
+        self.assertTrue(was_clamped)
+        self.assertLess(len(clamped), 3500)
+        self.assertIn("PostTool Output Clamp", clamped)
+
 
 if __name__ == "__main__":
     unittest.main()

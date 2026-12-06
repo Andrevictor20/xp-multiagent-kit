@@ -104,15 +104,15 @@ def optimize_tool_call(payload: Dict[str, Any]) -> Dict[str, Any]:
     reason = ""
     overwrite = None
 
-    if tool_name == "view_file":
+    if tool_name in ("view_file", "read_file"):
         decision, reason, overwrite = optimize_view_file(args)
     elif tool_name == "run_command":
         record_command_run(args.get("CommandLine", ""))
         decision, reason, overwrite = optimize_run_command(args)
     elif tool_name == "manage_task":
         decision, reason, overwrite = optimize_manage_task(args)
-    elif tool_name in ("replace_file_content", "multi_replace_file_content"):
-        target_f = args.get("TargetFile")
+    elif tool_name in ("replace_file_content", "multi_replace_file_content", "edit_file"):
+        target_f = args.get("TargetFile") or args.get("Path") or args.get("path")
         if target_f:
             record_file_edit(target_f)
             reason = check_atdd_discipline(target_f)
@@ -120,10 +120,10 @@ def optimize_tool_call(payload: Dict[str, Any]) -> Dict[str, Any]:
         decision, reason, overwrite = optimize_list_dir(args)
     elif tool_name == "grep_search":
         decision, reason, overwrite = optimize_grep_search(args)
-    elif tool_name == "write_to_file":
+    elif tool_name in ("write_to_file", "write_file"):
         decision, reason, overwrite = optimize_write_to_file(args)
         if decision == "allow":
-            target_f = args.get("TargetFile")
+            target_f = args.get("TargetFile") or args.get("Path") or args.get("path")
             if target_f:
                 record_file_edit(target_f)
                 if not reason:

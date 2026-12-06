@@ -395,6 +395,58 @@ class TestSmartToolOptimizer(unittest.TestCase):
         decision, reason, _ = optimize_view_file(args)
         self.assertEqual(decision, "allow")
 
+    def test_ac_02_antigravity_native_tool_names_are_optimized(self):
+        """AC-02: read_file, edit_file e write_file do agy CLI devem acionar otimizador."""
+        # 1. read_file em arquivo > WHOLE_FILE_READ_MAX_LINES aplica janela SECTION_READ_MAX_LINES
+        res_read = optimize_tool_call({
+            "toolCall": {"name": "read_file", "args": {"Path": str(self.huge_file)}}
+        })
+        self.assertEqual(res_read.get("decision"), "allow")
+        self.assertEqual(res_read.get("overwrite", {}).get("EndLine"), SECTION_READ_MAX_LINES)
+
+        # 2. edit_file seguido de read_file imediato bloqueia releitura cega
+        res_edit = optimize_tool_call({
+            "toolCall": {"name": "edit_file", "args": {"Path": str(self.small_file)}}
+        })
+        self.assertEqual(res_edit.get("decision"), "allow")
+        res_reread = optimize_tool_call({
+            "toolCall": {"name": "read_file", "args": {"Path": str(self.small_file)}}
+        })
+        self.assertEqual(res_reread.get("decision"), "deny")
+        self.assertIn("Releitura", res_reread.get("reason", ""))
+
+        # 3. write_file em arquivo existente > WRITE_TO_FILE_MAX_LINES é bloqueado
+        res_write = optimize_tool_call({
+            "toolCall": {"name": "write_file", "args": {"Path": str(self.large_file), "Content": "full rewrite"}}
+        })
+        self.assertEqual(res_write.get("decision"), "deny")
+
+        # 4. write_file com Append=True em arquivo existente grande é permitido
+        res_append = optimize_tool_call({
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": str(self.large_file), "Content": "extra line", "Append": True},
+            }
+        })
+        self.assertEqual(res_append.get("decision"), "allow")
+
+    def test_ac_03_run_command_sanitizes_node_python_cat_and_orca(self):
+        """AC-03: node, python3 script, cat e orca devem ser sanitizados sem pipe explícito."""
+        for cmd in (
+            "node qa-inspect.mjs",
+            "python3 scripts/inspect_dom.py",
+            "cat big_dump.json",
+            "orca computer snapshot",
+        ):
+            decision, _, overwrite = optimize_run_command({"CommandLine": cmd})
+            self.assertEqual(decision, "allow", f"Unexpected decision for {cmd}")
+            self.assertIsNotNone(overwrite, f"Expected optimization for {cmd}")
+            new_cmd = overwrite.get("CommandLine", "")
+            self.assertTrue(
+                "agy-sanitize" in new_cmd or "rtk " in new_cmd,
+                f"Expected sanitizer or rtk for {cmd}, got: {new_cmd}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

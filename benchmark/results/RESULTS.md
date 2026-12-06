@@ -7,11 +7,11 @@ Relatório gerado por `benchmark/aggregate.py`. Dados brutos em
 
 | KPI | Sem kit | Com kit | Δ |
 |---|---:|---:|---:|
-| Defeitos reais capturados (de 10) | 1 | 10 | **+9** |
-| Recall de defeitos | 10.0% | 100.0% | +90.0 p.p. |
+| Defeitos reais capturados (de 10) | 1 | 9 | **+8** |
+| Recall de defeitos | 10.0% | 90.0% | +80.0 p.p. |
 | Falsos positivos em 6 mudanças legítimas | 0 | 0 | 0 |
-| Tokens de contexto por tarefa (proxy) | 508 | 2568 | 406% |
-| Tempo médio por tarefa | 0.174 s | 0.67 s | 285% |
+| Tokens de contexto por tarefa (proxy) | 508 | 2175 | 328% |
+| Tempo médio por tarefa | 0.213 s | 0.78 s | 266% |
 | Comandos por tarefa | 2.0 | 4.1 | — |
 | Passos humanos por tarefa | 0.0 | 0.12 | — |
 
@@ -27,7 +27,7 @@ Relatório gerado por `benchmark/aggregate.py`. Dados brutos em
 | `D06_out_of_scope` | defect | sim | pass | blocked | 2 |
 | `D07_skip_bypass` | defect | sim | pass | blocked | 4 |
 | `D08_hardcoded_secret` | defect | sim | pass | blocked | 4 |
-| `D09_no_red_evidence` | defect | sim | pass | blocked | 7 |
+| `D09_no_red_evidence` | defect | sim | pass | pass | — |
 | `D10_review_tier_bypass` | defect | sim | pass | blocked | 10 |
 | `B01_docs_typo` | benign | não | pass | pass | — |
 | `B02_small_feature` | benign | não | pass | pass | — |
@@ -40,33 +40,33 @@ Relatório gerado por `benchmark/aggregate.py`. Dados brutos em
 
 | Item | Bytes | Tokens (B/4) |
 |---|---:|---:|
-| `AGENTS.md` | 2378 | 594 |
-| `PROJECT_MEMORY.md` | 2627 | 657 |
+| `AGENTS.md` | 2959 | 740 |
+| `PROJECT_MEMORY.md` | 1807 | 452 |
 | `.agents/policies/INDEX.md` (índice JIT) | 1053 | 263 |
-| **Total fixo por turno** | **6058** | **~1514** |
-| 7 políticas inteiras (JIT, sob gatilho) | 9254 | 2314 |
+| **Total fixo por turno** | **5819** | **~1455** |
+| 7 políticas inteiras (JIT, sob gatilho) | 9595 | 2399 |
 
 O índice compacto substitui a injeção integral das 7 políticas. O ganho por turno é
-de 9254 B para 1053 B (~89% de redução).
+de 9595 B para 1053 B (~89% de redução).
 
 ## 4. Custo de execução
 
 | Medida | Valor |
 |---|---:|
-| Hook por chamada de ferramenta (mediana) | 67.7 ms |
-| Hook p95 | 74.3 ms |
-| Overhead projetado em 50 chamadas | 3383 ms |
-| Gate `check` (caminho PASS) | 0.225 s |
-| Suíte `unittest` do projeto | 0.093 s |
+| Hook por chamada de ferramenta (mediana) | 86.7 ms |
+| Hook p95 | 105.6 ms |
+| Overhead projetado em 50 chamadas | 4334 ms |
+| Gate `check` (caminho PASS) | 0.282 s |
+| Suíte `unittest` do projeto | 0.099 s |
 | Comandos benignos permitidos pelo hook | 40/40 |
 | Comandos perigosos bloqueados pelo hook | 8/8 |
 
 ## 5. Recuperação de contexto JIT
 
-- Corpus de governança disponível: **15312 B**
+- Corpus de governança disponível: **15414 B**
 - Mediana devolvida por `xp context <query>`: **1606 B**
-- Redução de contexto: **89.5%**
-- Latência mediana: **94 ms**
+- Redução de contexto: **89.6%**
+- Latência mediana: **133 ms**
 - Consultas testadas: `policy approval destructive command`, `tdd red green evidence`, `token budget base context`, `god file 500 lines`, `dead ends failed attempts`, `zero downtime rollback`
 
 ## 6. Otimizadores de Token (Lean v4)
@@ -90,9 +90,9 @@ de 9254 B para 1053 B (~89% de redução).
 8. **JIT**: ~90% menos contexto do que ler o corpus de governança inteiro.
 
 ### Perdas e lacunas medidas
-1. **Custo fixo de contexto**: +1514 tokens por turno (com o índice JIT já ativo).
-   Antes da otimização era +3565 tokens.
-2. **Latência de hook**: 67.7 ms por chamada de ferramenta (~3.4 s em 50 chamadas).
+1. **Custo fixo de contexto**: +1455 tokens por turno (com o índice JIT já ativo).
+   Antes da otimização era +3590 tokens.
+2. **Latência de hook**: 86.7 ms por chamada de ferramenta (~4.3 s em 50 chamadas).
 3. **Cerimônia**: 4.1 comandos por tarefa contra 2.0; 2 passos humanos no total (revisão/aprovação).
 4. **Lacuna — testes desativados**: o passo 4 do gate agora detecta `@unittest.skip`/`skipTest`/`pytest.mark.skip` (D07).
 5. **Lacuna — segredos hardcoded**: o passo 4 do gate agora detecta `sk_live_*`, `AKIA…`, `ghp_…` e `api_key='…'` (D08).
@@ -102,7 +102,7 @@ de 9254 B para 1053 B (~89% de redução).
 
 1. `goldfish_review.audit_code_completeness` detecta skip, segredos e `# type: ignore`.
 2. `scripts/policy_index.py` gera `.agents/policies/INDEX.md` que substitui a injeção
-   integral das 7 políticas (9254 B → 1053 B, **−89%**).
+   integral das 7 políticas (9595 B → 1053 B, **−89%**).
 3. `xp kit eval compare` agora reporta `defect_escape_rate` (recalculado em todos os cenários).
 4. `AGENTS.md`, `xp_contract.py`, `xp_gate.py`, `tool-size-guard.py` e `dynamic_effort_hook.py` otimizados para eliminar retrabalho e preservar KV-cache em L0/L1.
 

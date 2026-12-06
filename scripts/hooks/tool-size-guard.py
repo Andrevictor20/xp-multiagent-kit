@@ -145,11 +145,23 @@ def clamp_output_text(
 ) -> Tuple[str, bool]:
     """
     Trunca saídas extensas de ferramentas preservando o início e fim (resumos/erros).
+    Evita duplicação quando há poucas linhas porém muitos caracteres (ex.: JSON/DOM minificado).
     """
     lines = text.splitlines()
     char_count = len(text)
     if len(lines) <= (max_head + max_tail) and char_count <= max_chars:
         return text, False
+
+    saved_hint = f" | Saída completa salva em: {backup_path}" if backup_path else ""
+    if len(lines) <= (max_head + max_tail):
+        head_c = max(200, min(max_chars // 2, char_count // 2))
+        tail_c = max(200, min(max_chars // 3, max(1, char_count - head_c - 1)))
+        omitted_chars = max(0, char_count - head_c - tail_c)
+        clamp_marker = (
+            f"\n[... Omitidas 0 linhas ({omitted_chars} chars) "
+            f"pelo PostTool Output Clamp{saved_hint} ...]\n"
+        )
+        return text[:head_c] + clamp_marker + text[-tail_c:], True
 
     head_lines = lines[:max_head]
     tail_lines = lines[-max_tail:] if max_tail > 0 else []
@@ -158,12 +170,20 @@ def clamp_output_text(
     tail_char_sum = sum(len(l) for l in tail_lines)
     omitted_chars = max(0, char_count - head_char_sum - tail_char_sum)
 
-    saved_hint = f" | Saída completa salva em: {backup_path}" if backup_path else ""
     clamp_marker = (
         f"\n[... Omitidas {omitted_lines} linhas ({omitted_chars} chars) "
         f"pelo PostTool Output Clamp{saved_hint} ...]\n"
     )
     clamped = "\n".join(head_lines) + clamp_marker + "\n".join(tail_lines)
+    if len(clamped) > max_chars + 400:
+        head_c = max(200, max_chars // 2)
+        tail_c = max(200, max_chars // 3)
+        omitted_c = max(0, char_count - head_c - tail_c)
+        clamp_marker = (
+            f"\n[... Omitidas {omitted_lines} linhas ({omitted_c} chars) "
+            f"pelo PostTool Output Clamp{saved_hint} ...]\n"
+        )
+        return text[:head_c] + clamp_marker + text[-tail_c:], True
     return clamped, True
 
 
@@ -187,9 +207,12 @@ def process_tool_payload(
     char_count = len(denoised)
     line_count = len(denoised.splitlines())
     is_flooding = char_count > TOOL_OUTPUT_MAX_CHARS or line_count > TOOL_OUTPUT_MAX_LINES
+    tool_call = data.get("toolCall") if isinstance(data, dict) and isinstance(data.get("toolCall"), dict) else {}
     tool_name = (
-        data.get("tool_name", "unknown") if isinstance(data, dict) else "unknown"
+        tool_call.get("name")
+        or (data.get("tool_name", "unknown") if isinstance(data, dict) else "unknown")
     )
+    post_error = str(data.get("error") or "") if isinstance(data, dict) else ""
 
     clamped_content = None
     if is_flooding:
@@ -227,7 +250,7 @@ def process_tool_payload(
         clamped_content = denoised
 
     # AC-5: Autonomous Self-Correction & Error Reflexion Trigger
-    failure_detected = False
+    failure_detected = bool(post_error)
     if tool_name in ("run_command", "RUN_COMMAND", "Bash", "bash", "unknown") and denoised:
         lower_out = denoised.lower()
         if (
@@ -274,7 +297,13 @@ def process_tool_payload(
         try:
             cmd = ""
             if isinstance(data, dict):
-                tool_inp = data.get("tool_input") or data.get("args") or data.get("input") or {}
+                tool_inp = (
+                    tool_call.get("args")
+                    or data.get("tool_input")
+                    or data.get("args")
+                    or data.get("input")
+                    or {}
+                )
                 if isinstance(tool_inp, dict):
                     cmd = tool_inp.get("CommandLine") or tool_inp.get("command") or ""
                 elif isinstance(tool_inp, str):
@@ -320,8 +349,8 @@ def main() -> int:
         if raw_input:
             data = json.loads(raw_input)
             payload_res = process_tool_payload(data)
-            if "overwrite" in payload_res:
-                output_resp = {"overwrite": payload_res["overwrite"]}
+            if "clamped_content" in payload_res:
+                output_resp = {"overwriteResult": payload_res["clamped_content"]}
     except Exception:
         pass
 

@@ -214,7 +214,7 @@ class ProjectInstaller:
                 if template_file.exists():
                     raw = template_file.read_text(encoding="utf-8")
                     replacements = {
-                        "{{PROJECT_NAME}}": project_dir.name, "{{LAST_UPDATED}}": "2026-10-16", "{{STATUS}}": "BOOTSTRAPPING",
+                        "{{PROJECT_NAME}}": project_dir.name, "{{LAST_UPDATED}}": __import__("datetime").date.today().isoformat(), "{{STATUS}}": "BOOTSTRAPPING",
                         "{{VERSION}}": "v0.1.0", "{{TECH_STACK}}": "Agnostic", "{{PURPOSE}}": f"Project {project_dir.name}",
                         "{{ARCHITECTURE}}": "Modular architecture", "{{BUILD_CMD}}": "make build", "{{TEST_CMD}}": "make test",
                         "{{LINT_CMD}}": "make lint", "{{DEV_CMD}}": "make dev", "{{CI_STATUS}}": "CONFIGURED",

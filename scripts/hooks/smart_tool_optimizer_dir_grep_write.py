@@ -119,14 +119,15 @@ def optimize_grep_search(args: Dict[str, Any]) -> Tuple[str, str, Optional[Dict[
 
 def optimize_write_to_file(args: Dict[str, Any]) -> Tuple[str, str, Optional[Dict[str, Any]]]:
     """
-    Bloqueia write_to_file em arquivos existentes com mais de
-    WRITE_TO_FILE_MAX_LINES linhas, forçando replace_file_content com blocos
-    atômicos. Permite criação de novos arquivos, arquivos pequenos e artefatos.
+    Bloqueia write_to_file / write_file em arquivos existentes com mais de
+    WRITE_TO_FILE_MAX_LINES linhas, forçando edit_file / replace_file_content
+    com blocos atômicos. Permite criação de novos arquivos, Append=True,
+    arquivos pequenos e artefatos.
     """
-    if args.get("ArtifactMetadata"):
+    if args.get("ArtifactMetadata") or args.get("Append") is True:
         return "allow", "", None
 
-    target_file = args.get("TargetFile")
+    target_file = args.get("TargetFile") or args.get("Path") or args.get("path")
     if not target_file:
         return "allow", "", None
 
@@ -142,8 +143,8 @@ def optimize_write_to_file(args: Dict[str, Any]) -> Tuple[str, str, Optional[Dic
             total = line_count
         return (
             "deny",
-            f"🚨 write_to_file bloqueado em arquivo existente com mais de {WRITE_TO_FILE_MAX_LINES} linhas ({total} linhas). "
-            f"Use 'replace_file_content' com blocos atômicos (< 20 linhas) para editar trechos específicos sem reenviar o arquivo inteiro, economizando milhares de tokens.",
+            f"🚨 write_file / write_to_file bloqueado em arquivo existente com mais de {WRITE_TO_FILE_MAX_LINES} linhas ({total} linhas). "
+            f"Use 'edit_file' / 'replace_file_content' com blocos atômicos (< 20 linhas) para editar trechos específicos sem reenviar o arquivo inteiro, economizando milhares de tokens.",
             None,
         )
 
