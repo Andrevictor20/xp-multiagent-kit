@@ -29,3 +29,6 @@ plano_*.md
 PROMPT-*.md
 *PROMPT*
 /SPEC-006-THIN-HARNESS.md
+
+# graphify (grafo gerado)
+graphify-out/

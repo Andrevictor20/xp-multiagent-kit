@@ -25,3 +25,9 @@
 
 ## 5. TENTATIVAS QUE FALHARAM (DEAD-ENDS)
 - Nenhum dead-end registrado até o momento no kit v4.
+
+<!-- graphify:auto -->
+## Graphify
+- `graphify query|explain|path` ANTES de ler arquivos (1959 nós, 2026-12-15); núcleo: `xp_flow.py`, `xp_gate.py`, `TestSmartToolOptimizer`.
+- Detalhe: `.agents/memory/details/GRAPH_SUMMARY.md`.
+<!-- /graphify:auto -->
